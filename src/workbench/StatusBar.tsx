@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import clsx from "clsx";
-import { useProject } from "@/platform/project";
 import { BarButton, IconButton, Popup, ProgressBar, showContextMenu, T, tooltipAttrs } from "@/ui";
 import { ProgressSlot, useContributions, useStatusInfo, type StatusItemContribution } from "./contributions";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -335,7 +334,6 @@ const taskProgressSource = {
 export function TaskStatus() {
   const tasks = useTasks((s) => s.tasks);
   const open = useTaskPopup((s) => s.open);
-  const openingProject = useProject((s) => s.openingPath !== null);
   const inOverflowPopup = useContext(StatusItemInPopup);
   const current = currentTask(tasks);
   if (!current) return null;
@@ -355,17 +353,13 @@ export function TaskStatus() {
         <span className={styles.taskTitle}>
           <T>{current.scan?.paused ? "Indexing Paused" : current.title}</T>
         </span>
-        {openingProject ? (
-          bar
-        ) : (
-          // Moving an iframe between slots reloads its document.
-          <ProgressSlot
-            key={inOverflowPopup ? "popup" : "bar"}
-            snapshot={task}
-            source={taskProgressSource}
-            fallback={bar}
-          />
-        )}
+        {/* Moving an iframe between slots reloads its document. */}
+        <ProgressSlot
+          key={inOverflowPopup ? "popup" : "bar"}
+          snapshot={task}
+          source={taskProgressSource}
+          fallback={bar}
+        />
         {more > 0 && <span className={styles.taskMore}>+{more}</span>}
       </BarButton>
     </>

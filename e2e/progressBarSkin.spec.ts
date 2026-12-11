@@ -71,6 +71,44 @@ test("a plugin skin replaces only the status-bar progress indicator", async ({ w
   await expect(bar).not.toHaveAttribute("aria-valuenow");
   await expect(fill).toHaveAttribute("style", "width: 100%;");
 
+  // The fixture calls ready() once per load; only this already-ready document gets the marker.
+  const skinDocument = frame.contentFrame().locator("html");
+  await skinDocument.evaluate((html) => html.setAttribute("data-progress-probe-document", "original"));
+  await expect(frame).toBeVisible();
+
+  const setOpening = (opening: boolean) =>
+    page.evaluate(async (opening) => {
+      const projectPath = "/src/platform/project.ts";
+      const { useProject } = await import(/* @vite-ignore */ projectPath);
+      useProject.setState({ opening, openingPath: opening ? "/work/large-project" : null });
+    }, opening);
+  await setOpening(true);
+  const opening = page.locator("[data-project-opening]");
+  const openingBar = opening.getByRole("progressbar", { name: "Opening large-project…" });
+  await expect(openingBar).toBeVisible();
+  await expect(openingBar).not.toHaveAttribute("aria-valuenow");
+  await expect(opening.locator("iframe")).toHaveCount(0);
+  await expect(frame).toBeAttached();
+  await expect(frame).toBeHidden();
+  await expect(frame.locator("..")).toHaveAttribute("aria-hidden", "true");
+  await expect(skinDocument).toHaveAttribute("data-progress-probe-document", "original");
+
+  await page.evaluate(async () => {
+    const tasksPath = "/src/workbench/tasks.ts";
+    const { upsertTask } = await import(/* @vite-ignore */ tasksPath);
+    upsertTask({ id: "progress-probe", title: "Indexing", message: null, fraction: 0.75, done: false });
+  });
+  const suspendedBar = page.locator("[data-background-tasks]").getByRole("progressbar", { includeHidden: true });
+  await expect(suspendedBar).toHaveAttribute("aria-valuenow", "75");
+  await expect(fill).toHaveAttribute("style", "width: 100%;");
+
+  await setOpening(false);
+  await expect(opening).toHaveCount(0);
+  await expect(bar.locator("iframe")).toBeVisible();
+  await expect(bar).toHaveAttribute("aria-valuenow", "75");
+  await expect(fill).toHaveAttribute("style", "width: 75%;");
+  await expect(skinDocument).toHaveAttribute("data-progress-probe-document", "original");
+
   await page.evaluate(async () => {
     const tasksPath = "/src/workbench/tasks.ts";
     const { upsertTask } = await import(/* @vite-ignore */ tasksPath);

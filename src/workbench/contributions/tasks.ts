@@ -24,17 +24,21 @@ export function progressFraction(fraction: number | null | undefined, done = fal
   return done ? 1 : fraction != null && Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : null;
 }
 
-const useProgressRenderer = create<{ component: ComponentType<ProgressSlotProps> | null }>(() => ({ component: null }));
+const useProgressRenderer = create<{ renderer: { component: ComponentType<ProgressSlotProps> } | null }>(() => ({
+  renderer: null,
+}));
 
 export function provideProgressRenderer(component: ComponentType<ProgressSlotProps>): () => void {
-  useProgressRenderer.setState({ component });
+  if (useProgressRenderer.getState().renderer) console.warn("progress renderer is already registered");
+  const renderer = { component };
+  useProgressRenderer.setState({ renderer });
   return () => {
-    if (useProgressRenderer.getState().component === component) useProgressRenderer.setState({ component: null });
+    if (useProgressRenderer.getState().renderer === renderer) useProgressRenderer.setState({ renderer: null });
   };
 }
 
 export function ProgressSlot(props: ProgressSlotProps): ReactNode {
-  const Renderer = useProgressRenderer((s) => s.component);
+  const Renderer = useProgressRenderer((s) => s.renderer?.component);
   return Renderer ? createElement(Renderer, props) : props.fallback;
 }
 

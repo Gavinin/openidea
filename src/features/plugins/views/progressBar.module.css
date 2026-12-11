@@ -27,6 +27,11 @@
   opacity: 0;
 }
 
+.skin[data-suspended] {
+  position: absolute;
+  visibility: hidden;
+}
+
 .frame {
   display: block;
   width: 100%;

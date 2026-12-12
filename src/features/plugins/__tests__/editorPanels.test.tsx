@@ -407,6 +407,71 @@ describe("PanelEditor semantic highlights", () => {
     panel.dispose();
     view.destroy();
   });
+
+  it("keeps palette slots distinct in the colour probe and resolves them again after a scheme change", async () => {
+    vi.useFakeTimers();
+    const root = document.documentElement;
+    const mode = root.dataset.editorPalette;
+    const css = document.head.appendChild(document.createElement("style"));
+    // jsdom cannot resolve the application's CSS variables; match the probe's checked inline values.
+    css.textContent = `
+      html[data-editor-palette="light"] .cm-sem-plugin-palette[style*="#006747"] { color: rgb(0, 103, 71); }
+      html[data-editor-palette="light"] .cm-sem-plugin-palette[style*="#904c00"] { color: rgb(144, 76, 0); }
+      html[data-editor-palette="dark"] .cm-sem-plugin-palette[style*="#65dba9"] { color: rgb(101, 219, 169); }
+      html[data-editor-palette="dark"] .cm-sem-plugin-palette[style*="#fbc16d"] { color: rgb(251, 193, 109); }
+    `;
+    root.dataset.editorPalette = "light";
+    lsp.tokens = {
+      data: [0, 0, 5, 0, 0],
+      tokenTypes: ["property"],
+      tokenModifiers: [],
+      pluginPalette: {
+        version: 1,
+        styles: [
+          { light: 0x006747, dark: 0x65dba9 },
+          { light: 0x904c00, dark: 0xfbc16d },
+        ],
+        data: [0, 0, 1, 0, 0, 1, 1, 1],
+      },
+    };
+    const ctx = { doc: 1, path: "/p/src/colors.txt", language: "plaintext", uiMode: null, readOnly: false };
+    const view = new EditorView({
+      parent: document.body,
+      doc: "slots",
+      extensions: [
+        lspDoc.of(ctx),
+        semanticExtension(),
+        editorPanelUpdates,
+        EditorView.theme({ ".cm-sem-property": { color: "rgb(1, 2, 3)" } }),
+      ],
+    });
+    const panel = new PanelEditor();
+    const events: FrameEditorEvent[] = [];
+    panel.subscribe((e) => events.push(e));
+    try {
+      panel.bind({ ctx, view, tabId: "palette" });
+      await vi.advanceTimersByTimeAsync(1000);
+      const spans = () => panel.highlights(0, 1)[0];
+      expect(spans()).toEqual([
+        { from: 0, to: 1, color: "rgb(0, 103, 71)" },
+        { from: 1, to: 2, color: "rgb(144, 76, 0)" },
+        { from: 2, to: 5, color: "rgb(1, 2, 3)" },
+      ]);
+      events.length = 0;
+      root.dataset.editorPalette = "dark";
+      panel.themeChanged();
+      await vi.advanceTimersByTimeAsync(20);
+      expect(events).toContainEqual({ editor: "highlights", value: { fromLine: 0, toLine: 1 } });
+      expect(spans()!.map((s) => s.color)).toEqual(["rgb(101, 219, 169)", "rgb(251, 193, 109)", "rgb(1, 2, 3)"]);
+    } finally {
+      panel.dispose();
+      view.destroy();
+      css.remove();
+      if (mode === undefined) delete root.dataset.editorPalette;
+      else root.dataset.editorPalette = mode;
+      lsp.tokens = { data: [], tokenTypes: [], tokenModifiers: [] };
+    }
+  });
 });
 
 describe("PanelEditor layout", () => {

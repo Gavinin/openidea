@@ -1452,6 +1452,8 @@ export const commands = {
 	data: number[],
 	tokenTypes: string[],
 	tokenModifiers: string[],
+	/**  Explicit plugin foregrounds, independent of the standard token legend. */
+	pluginPalette?: PluginSemanticPalette_Serialize | null,
 } | null, IdeError>(__TAURI_INVOKE("lsp_semantic_tokens", { doc })),
 	lspServers: () => typedError<ServerInfo[], IdeError>(__TAURI_INVOKE("lsp_servers")),
 	lspSignatureHelp: (doc: DocId, pos: Pos) => typedError<{
@@ -15943,6 +15945,31 @@ export type PluginSecretState = {
 	set: boolean,
 };
 
+export type PluginSemanticPalette = PluginSemanticPalette_Serialize | PluginSemanticPalette_Deserialize;
+
+export type PluginSemanticPaletteStyle = {
+	light: number,
+	dark: number,
+};
+
+export type PluginSemanticPalette_Deserialize = {
+	version: number,
+	styles: PluginSemanticPaletteStyle[],
+	/**  Absolute UTF-16 `[line, col, len, styleIdx]` quads. */
+	data: number[],
+	/**  A palette provider missed the soft deadline; the view may retry once. */
+	retry?: boolean,
+};
+
+export type PluginSemanticPalette_Serialize = {
+	version: number,
+	styles: PluginSemanticPaletteStyle[],
+	/**  Absolute UTF-16 `[line, col, len, styleIdx]` quads. */
+	data: number[],
+	/**  A palette provider missed the soft deadline; the view may retry once. */
+	retry?: boolean,
+};
+
 export type PluginSource = 
 /**  Installed under `<app-data>/plugins/<id>/`. */
 "installed" | 
@@ -18061,11 +18088,26 @@ export type SearchSummary = {
 };
 
 /**  Decoded semantic tokens (absolute positions) with the server legend applied. */
-export type SemanticTokens = {
+export type SemanticTokens = SemanticTokens_Serialize | SemanticTokens_Deserialize;
+
+/**  Decoded semantic tokens (absolute positions) with the server legend applied. */
+export type SemanticTokens_Deserialize = {
 	/**  Flattened `[line, col, len, typeIdx, modifierBits]` quintuples (absolute). */
 	data: number[],
 	tokenTypes: string[],
 	tokenModifiers: string[],
+	/**  Explicit plugin foregrounds, independent of the standard token legend. */
+	pluginPalette?: PluginSemanticPalette_Deserialize | null,
+};
+
+/**  Decoded semantic tokens (absolute positions) with the server legend applied. */
+export type SemanticTokens_Serialize = {
+	/**  Flattened `[line, col, len, typeIdx, modifierBits]` quintuples (absolute). */
+	data: number[],
+	tokenTypes: string[],
+	tokenModifiers: string[],
+	/**  Explicit plugin foregrounds, independent of the standard token legend. */
+	pluginPalette?: PluginSemanticPalette_Serialize | null,
 };
 
 /**  The key that sends a message; the other one starts a new line. */

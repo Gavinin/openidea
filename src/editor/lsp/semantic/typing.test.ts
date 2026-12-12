@@ -13,7 +13,7 @@ vi.mock("../lsp", async (importOriginal) => ({
   lspRequest: () => new Promise<SemanticTokens>((resolve) => requests.push(resolve)),
 }));
 vi.mock("../availability", () => ({
-  featureBackoff: () => ({ active: () => false, mark: () => {} }),
+  featureBackoff: () => ({ active: () => false, mark: () => {}, clear: () => {} }),
   onLspRefresh: () => () => {},
   onServerSettled: () => () => {},
 }));

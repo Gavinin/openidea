@@ -24,14 +24,17 @@ import {
   type Text,
 } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import type { EditorDocContext } from "@/editor/api";
+import { shownAgain, type EditorDocContext } from "@/editor/api";
 import { commands, type SemanticTokens } from "@/platform/ipc";
 import { editorPrefs } from "@/platform/editorSettings";
-import { debounce, docOf, isUnavailable, lspRequest } from "../lsp";
+import { useProject } from "@/platform/project";
+import { useRemote } from "@/platform/remote";
+import { debounce, docOf, isUnavailable, lspDoc, lspRequest } from "../lsp";
 import { featureBackoff, onLspRefresh, onServerSettled } from "../availability";
 import { languageSemantics, type LanguageSemantics, type SemanticRange, type SemanticToken } from "./languages";
 import { previewHighlights } from "@/editor/core/cm/renderLineContent";
 import { highlightingLevelOf, setHighlightingLevel } from "@/editor/core/cm/localAppearance";
+import { decodePalette, paletteField, paletteHighlights, protectPalette, setPalette } from "./palette";
 
 // Language folders register their semantics by importing this module; lookups
 // elsewhere go through the re-exported `languageSemantics`.
@@ -223,7 +226,10 @@ const markFor = (cls: string, source?: SemanticRange["source"], symbol?: string)
   if (symbol !== undefined) return Decoration.mark({ class: cls, symbol });
   const key = `${source ?? "semantic"}:${cls}`;
   let m = markCache.get(key);
-  if (!m) markCache.set(key, (m = Decoration.mark({ class: cls, languageSyntax: source !== undefined })));
+  if (!m) {
+    m = Decoration.mark({ class: cls, languageSyntax: source !== undefined, paletteProtected: source === "syntax" });
+    markCache.set(key, m);
+  }
   return m;
 };
 
@@ -264,6 +270,15 @@ function lineWindows(doc: Text, ranges: ReadonlyArray<{ from: number; to: number
   return out;
 }
 
+const RETRY_MS = 500;
+
+function sameDocument(a: EditorDocContext | null, b: EditorDocContext | null) {
+  return (
+    a === b ||
+    (!!a && !!b && a.doc === b.doc && a.path === b.path && a.language === b.language && a.virtual === b.virtual)
+  );
+}
+
 const semanticPlugin = ViewPlugin.fromClass(
   class {
     private refresh = debounce(() => void this.run(), 600);
@@ -278,11 +293,17 @@ const semanticPlugin = ViewPlugin.fromClass(
     private unsettled = false;
     private offReady: () => void;
     private offSettled: () => void;
+    private offSource: Array<() => void>;
+    private requestSeq = 0;
+    private paletteEpoch = 0;
+    private retried = false;
+    private retryTimer: ReturnType<typeof setTimeout> | undefined;
+    private refreshOnShow = false;
     private rainbow = editorPrefs().semanticHighlighting;
     private dimInactive = editorPrefs().dimInactiveCode;
     private docstringFormat = editorPrefs().docstringFormat;
     /** Last answer, re-decorated without a request when Semantic highlighting is toggled. */
-    private last: { doc: Text; tokens: SemanticTokens | null } | null = null;
+    private last: { doc: Text; tokens: SemanticTokens | null; palette: DecorationSet } | null = null;
     private destroyed = false;
     private tree: Tree | null = null;
     private semantics: LanguageSemantics | undefined;
@@ -295,17 +316,36 @@ const semanticPlugin = ViewPlugin.fromClass(
       queueMicrotask(() => {
         if (!this.destroyed) this.decorate(this.view.state.doc, null);
       });
-      this.offReady = onLspRefresh("semanticTokens", () => this.refresh());
+      this.offReady = onLspRefresh("semanticTokens", (server) => {
+        if (server === 0) this.invalidatePalette();
+        else this.serverRefresh();
+      });
+      this.offSource = [
+        useProject.subscribe((s, previous) => {
+          if (s.project !== previous.project || s.auxiliaryProjectTrusted !== previous.auxiliaryProjectTrusted)
+            this.invalidatePalette();
+        }),
+        useRemote.subscribe((s, previous) => {
+          if (s.session !== previous.session || s.lost !== previous.lost) this.invalidatePalette();
+        }),
+      ];
       // A server whose request timed out while it was loading the project
       // (`csharp-ls: textDocument/semanticTokens/full timed out`) sends no
       // `workspace/semanticTokens/refresh` when the load ends; ask once its
       // long busy spell settles, like the other background features do.
-      this.offSettled = onServerSettled(() => this.refresh());
+      this.offSettled = onServerSettled(() => this.serverRefresh());
       // Requests semantic tokens while the view opens.
       // Later refreshes still use the debounced `refresh`.
       void this.run();
     }
     update(u: ViewUpdate) {
+      if (!sameDocument(u.startState.facet(lspDoc), u.state.facet(lspDoc))) this.invalidatePalette();
+      if (u.docChanged) {
+        this.requestSeq++;
+        this.retried = false;
+        this.cancelRetry();
+      }
+      if (shownAgain(u) && this.refreshOnShow) this.refresh();
       const tree = syntaxTree(u.state);
       const semantics = languageSemantics(docOf(this.view)?.language);
       // The parser and the document's language are reconfigured in separate transactions.
@@ -365,7 +405,8 @@ const semanticPlugin = ViewPlugin.fromClass(
         const last = this.last;
         queueMicrotask(() => {
           if (this.destroyed) return;
-          if (last && last.doc === this.view.state.doc) this.decorate(last.doc, last.tokens);
+          if (this.last === last && last && last.doc === this.view.state.doc)
+            this.decorate(last.doc, last.tokens, last.palette);
           else this.refresh();
         });
         return;
@@ -379,7 +420,8 @@ const semanticPlugin = ViewPlugin.fromClass(
       // Settings arrive as a compartment reconfiguration; no dispatching inside an update.
       if (last && last.doc === u.state.doc)
         queueMicrotask(() => {
-          if (!this.destroyed && this.view.state.doc === last.doc) this.decorate(last.doc, last.tokens);
+          if (!this.destroyed && this.last === last && this.view.state.doc === last.doc)
+            this.decorate(last.doc, last.tokens, last.palette);
         });
       else this.refresh();
     }
@@ -427,7 +469,7 @@ const semanticPlugin = ViewPlugin.fromClass(
             add.push(markFor(r.className, r.source).range(r.from, r.to));
         deco = deco.update({ filter: keep, filterFrom: w.from, filterTo: w.to, add, sort: true });
       }
-      this.view.dispatch({ effects: setSemantic.of(deco) });
+      this.paint(deco, paletteHighlights(state), windows);
       this.unsettled = true;
       if (edit) this.settle();
     }
@@ -497,13 +539,24 @@ const semanticPlugin = ViewPlugin.fromClass(
           if (nonEmpty(r) && !covered(r.from, r.to) && !retainedCovered(r.from, r.to))
             marks.push(markFor(r.className, r.source).range(r.from, r.to));
       }
-      this.view.dispatch({ effects: setSemantic.of(Decoration.set(marks, true)) });
+      this.paint(Decoration.set(marks, true), paletteHighlights(this.view.state));
     }
-    decorate(doc: Text, tokens: SemanticTokens | null) {
-      this.last = { doc, tokens };
+    paint(semantic: DecorationSet, palette: DecorationSet, windows?: ReadonlyArray<{ from: number; to: number }>) {
+      const state = this.view.state;
+      if (palette.size) {
+        if (windows) for (const { from, to } of windows) palette = protectPalette(palette, semantic, from, to);
+        else palette = protectPalette(palette, semantic, 0, state.doc.length);
+      }
+      const standard = setSemantic.of(semantic);
+      this.view.dispatch({
+        effects: palette === state.field(paletteField) ? standard : [standard, setPalette.of(palette)],
+      });
+    }
+    decorate(doc: Text, tokens: SemanticTokens | null, palette: DecorationSet = Decoration.none) {
+      this.last = { doc, tokens, palette };
       this.unsettled = false;
       if (highlightingLevelOf(this.view.state) === "none") {
-        this.view.dispatch({ effects: setSemantic.of(Decoration.none) });
+        this.paint(Decoration.none, Decoration.none);
         return;
       }
       const ranges = semanticRanges(
@@ -513,36 +566,102 @@ const semanticPlugin = ViewPlugin.fromClass(
         docOf(this.view)?.language,
         syntaxTree(this.view.state),
       );
-      this.view.dispatch({
-        effects: setSemantic.of(
-          Decoration.set(
-            ranges.map((r) =>
-              markFor(r.className, r.source, r.source ? undefined : doc.sliceString(r.from, r.to)).range(r.from, r.to),
-            ),
-            true,
+      this.paint(
+        Decoration.set(
+          ranges.map((r) =>
+            markFor(r.className, r.source, r.source ? undefined : doc.sliceString(r.from, r.to)).range(r.from, r.to),
           ),
+          true,
         ),
+        palette,
+      );
+    }
+    private cancelRetry() {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+    }
+    private serverRefresh() {
+      this.cancelRetry();
+      this.refresh();
+    }
+    private invalidatePalette() {
+      const epoch = ++this.paletteEpoch;
+      this.retried = false;
+      this.cancelRetry();
+      if (this.last) this.last = { ...this.last, palette: Decoration.none };
+      const ctx = docOf(this.view);
+      if (ctx) semanticBackoff.clear(ctx.doc);
+      // This can also be called in a compartment update; clear before the next paint.
+      queueMicrotask(() => {
+        if (!this.destroyed && this.paletteEpoch === epoch && this.view.state.field(paletteField, false)?.size)
+          this.view.dispatch({ effects: setPalette.of(Decoration.none) });
       });
+      this.refreshOnShow = !this.view.dom.isConnected;
+      this.refresh();
     }
     async run() {
       const view = this.view;
       const doc = docOf(view);
-      if (!doc || semanticBackoff.active(doc.doc) || !view.dom.isConnected) return;
+      if (!view.dom.isConnected) {
+        this.refreshOnShow = true;
+        return;
+      }
+      this.refreshOnShow = false;
+      const { project, auxiliaryProjectTrusted } = useProject.getState();
+      if (
+        !doc ||
+        semanticBackoff.active(doc.doc) ||
+        useRemote.getState().lost ||
+        (project?.trusted ?? auxiliaryProjectTrusted) === false
+      )
+        return;
+      this.cancelRetry();
+      const seq = ++this.requestSeq;
+      const epoch = this.paletteEpoch;
       const state = view.state;
+      const wanted = () =>
+        !this.destroyed &&
+        view.dom.isConnected &&
+        view.state.doc === state.doc &&
+        seq === this.requestSeq &&
+        epoch === this.paletteEpoch &&
+        sameDocument(doc, docOf(view));
       try {
-        const tokens = await lspRequest(() => commands.lspSemanticTokens(doc.doc));
-        if (view.state.doc !== state.doc) return this.refresh();
-        this.decorate(state.doc, tokens);
+        const tokens = await lspRequest(() => commands.lspSemanticTokens(doc.doc), wanted);
+        if (!wanted()) {
+          if (!this.destroyed && !view.dom.isConnected) this.refreshOnShow = true;
+          return;
+        }
+        const palette =
+          !doc.virtual && tokens?.pluginPalette !== undefined
+            ? decodePalette(state.doc, tokens.pluginPalette, Math.floor(tokens.data.length / 5))
+            : null;
+        this.decorate(state.doc, tokens, palette?.marks);
+        if (palette?.retry && !this.retried && highlightingLevelOf(view.state) !== "none") {
+          this.retried = true;
+          this.retryTimer = setTimeout(() => {
+            this.retryTimer = undefined;
+            if (!wanted()) {
+              if (!this.destroyed && !view.dom.isConnected) this.refreshOnShow = true;
+              return;
+            }
+            this.refresh.cancel();
+            void this.run();
+          }, RETRY_MS);
+        }
       } catch (e) {
-        if (isUnavailable(e)) semanticBackoff.mark(doc.doc);
+        if (!this.destroyed && !view.dom.isConnected) this.refreshOnShow = true;
+        if (wanted() && isUnavailable(e)) semanticBackoff.mark(doc.doc);
       }
     }
     destroy() {
       this.destroyed = true;
       this.refresh.cancel();
       this.settle.cancel();
+      this.cancelRetry();
       this.offReady();
       this.offSettled();
+      this.offSource.forEach((off) => off());
     }
   },
 );
@@ -558,8 +677,10 @@ export function semanticExtension(ctx?: Pick<EditorDocContext, "large">): Extens
   // `cm-sem-property`).
   return [
     semanticField,
+    paletteField,
     semanticPlugin,
-    Prec.highest(EditorView.decorations.from(semanticField)),
+    Prec.highest([EditorView.decorations.from(paletteField), EditorView.decorations.from(semanticField)]),
+    previewHighlights.of(paletteHighlights),
     previewHighlights.of(semanticHighlights),
   ];
 }

@@ -187,10 +187,11 @@ export function hostOs(): string {
   return useRemote.getState().session?.os ?? usePlatform.getState().os;
 }
 
-/** Re-attaches after a reload (the backend keeps the connection per window). */
-export async function restoreRemote(): Promise<RemoteSession | null> {
+/** Re-attaches after a reload (the backend keeps the connection per window), if the caller is still active. */
+export async function restoreRemote(wanted: () => boolean = () => true): Promise<RemoteSession | null> {
   if (!isTauri()) return null;
   const session = await commands.remoteCurrent().catch(() => null);
+  if (!wanted()) return null;
   if (session) enableRemote(session);
   return session;
 }

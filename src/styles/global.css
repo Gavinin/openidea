@@ -337,3 +337,13 @@ a:hover {
 :root[data-theme="light"] .cm-plugin-fg {
   color: var(--plugin-fg-light);
 }
+
+/* Only the explicit plugin span changes foreground; link and inactive marks keep their colours. */
+@media not (forced-colors: active) {
+  :root[data-editor-palette="light"] .cm-sem-plugin-palette:not(.cm-sem-inactive *, .cm-lsp-link *) {
+    color: var(--openidea-palette-light) !important;
+  }
+  :root[data-editor-palette="dark"] .cm-sem-plugin-palette:not(.cm-sem-inactive *, .cm-lsp-link *) {
+    color: var(--openidea-palette-dark) !important;
+  }
+}

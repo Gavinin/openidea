@@ -842,6 +842,19 @@ export function schemeKind(id: string | undefined, customs: CustomColorSchemes =
   return (id && customSchemes(customs)[id]?.parent) || null;
 }
 
+/** The foreground pair follows the actual editor scheme, except in contrast or unknown modes. */
+export function editorPaletteKind(
+  setting: string | undefined,
+  root: HTMLElement,
+  customs: CustomColorSchemes,
+): "light" | "dark" | "off" {
+  if (root.dataset.contrast === "high" || root.dataset.theme === "dark-hc") return "off";
+  if (setting && setting !== "theme-default" && !schemeKind(setting, customs)) return "off";
+  if (root.dataset.theme !== "light" && root.dataset.theme !== "dark") return "off";
+  const id = effectiveScheme(setting, root, customs);
+  return id === "dark-hc" ? "off" : (schemeKind(id, customs) ?? "off");
+}
+
 /**
  * The scheme setting once the IDE theme has turned `kind`, or null to keep it: a chosen scheme
  * of the other kind gives way to the theme's own, so a light theme doesn't keep a dark editor.

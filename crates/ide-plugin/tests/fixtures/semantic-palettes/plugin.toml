@@ -1,0 +1,24 @@
+id = "test.semantic-palettes"
+name = "Semantic palettes fixture"
+version = "0.1.0"
+engines.openidea = "^1.24"
+wasm = "dist/plugin.wasm"
+
+[[contributes.providers]]
+kinds = ["semantic-tokens"]
+languages = ["plaintext"]
+
+[[contributes.semanticPalettes]]
+id = "identifiers"
+light = [
+  "#006747", "#904C00", "#601610", "#602B10", "#604610", "#605E10", "#446010", "#236010",
+  "#106024", "#10604A", "#105F60", "#104760", "#102C60", "#101260", "#291060", "#481060",
+  "#601057", "#782821", "#783E21", "#785B21", "#787521", "#5A7821", "#357821", "#217837",
+  "#21785F", "#217778", "#215C78", "#213F78", "#212478", "#3D2178", "#5E2178", "#78216E",
+]
+dark = [
+  "#65DBA9", "#FBC16D", "#E68279", "#E69E79", "#E6C279", "#E6E379", "#C0E679", "#93E679",
+  "#79E695", "#79E6C8", "#79E5E6", "#79C4E6", "#79A0E6", "#797DE6", "#9C79E6", "#C679E6",
+  "#E679DA", "#E8B0AB", "#E8BFAB", "#E8D4AB", "#E8E6AB", "#D3E8AB", "#B9E8AB", "#ABE8BA",
+  "#ABE8D7", "#ABE7E8", "#ABD5E8", "#ABC0E8", "#ABADE8", "#BEABE8", "#D6ABE8", "#E8ABE1",
+]

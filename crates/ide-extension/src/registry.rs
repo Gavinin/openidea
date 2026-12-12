@@ -124,9 +124,20 @@ impl ExtensionRegistry {
         self.points.read().get(id).cloned()
     }
 
-    /// Registers the function told when contributions to a plugin-declared point change.
+    /// Registers the function told when a point's observed contributions change.
     pub fn set_change_listener(&self, listener: ChangeListener) {
         *self.listener.write() = Some(listener);
+    }
+
+    /// The change listener for a built-in point that opts into notifications.
+    pub fn change_notifier(&self) -> ChangeListener {
+        let listener = self.listener.clone();
+        Arc::new(move |point, plugin| {
+            let callback = listener.read().clone();
+            if let Some(callback) = callback {
+                callback(point, plugin);
+            }
+        })
     }
 
     /// The plugin that declared `point`, while it is committed.
@@ -262,7 +273,7 @@ impl ExtensionRegistry {
                 set.warnings.push(msg);
                 continue;
             };
-            for (i, decl) in pkg.manifest.declarations(point_id).into_iter().enumerate() {
+            for (i, decl) in point.declarations(pkg).into_iter().enumerate() {
                 let prepared = point
                     .prepare(pkg, decl)
                     .map_err(|e| format!("contributes.{point_id}[{i}]: {}", strip_prefix(&e, point_id)))?;

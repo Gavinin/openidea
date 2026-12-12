@@ -2,7 +2,7 @@ use super::blocking;
 mod nearest;
 
 use crate::Host;
-use crate::plugins::{ProviderKind, editor_providers_for as editor_providers};
+use crate::plugins::{PaletteRequest, ProviderKind, collect_semantic_tokens, editor_providers_for as editor_providers};
 use ide_command::command;
 use ide_core::error::ErrorKind;
 use ide_core::{
@@ -2836,22 +2836,73 @@ pub async fn lsp_semantic_tokens(host: &Host, window: &str, doc: DocId) -> IdeRe
     if is_revision_document(host, window, doc).is_some() {
         return Ok(None);
     }
-    let lsp = host.project(window)?.lsp.clone();
-    let Some((plugins, d)) = plugin_providers(host, window, doc, ProviderKind::SemanticTokens) else {
+    let project = host.project(window)?;
+    let lsp = &project.lsp;
+    let legacy = editor_providers(ProviderKind::SemanticTokens);
+    let execution = host.plugin_host().filter(|p| p.has_semantic_palettes());
+    if legacy.is_none() && execution.is_none() {
+        return lsp.semantic_tokens(doc).await;
+    }
+    let Ok(snap) = project.documents.snapshot(doc) else {
         return lsp.semantic_tokens(doc).await;
     };
-    let (result, tokens) =
-        tokio::join!(lsp.semantic_tokens(doc), plugin_call(move || plugins.provide_semantic_tokens(&d)));
-    let tokens = tokens.unwrap_or_default();
-    if tokens.is_empty() {
+    let palette_request = (execution.is_some() && project.is_trusted() && !snap.large && snap.uri.is_none())
+        .then(|| PaletteRequest { project: project.clone(), window: window.to_owned(), document: doc });
+    if legacy.is_none() && palette_request.is_none() {
+        return lsp.semantic_tokens(doc).await;
+    }
+    let snapshot = std::sync::Arc::new(ProviderDocument {
+        path: snap.path.0,
+        language: snap.language.0,
+        version: u64::from(snap.version),
+        text: snap.text,
+    });
+    let (result, answer) = tokio::join!(
+        lsp.semantic_tokens(doc),
+        plugin_call({
+            let (execution, request, snapshot) = (execution.clone(), palette_request.clone(), snapshot.clone());
+            move || collect_semantic_tokens(legacy, execution, request, snapshot)
+        })
+    );
+    let mut answer = answer.unwrap_or_default();
+    if answer.standard.is_empty() && !answer.has_palette() {
         return result;
     }
-    let server = match result {
-        Ok(server) => server,
-        Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::Unavailable) => None,
+    let (server, absent) = match result {
+        Ok(server) => (server, None),
+        Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::Unavailable) => (None, Some(e)),
         Err(e) => return Err(e),
     };
-    Ok(Some(crate::plugins::merge_semantic_tokens(server, tokens)))
+    let mut base = if answer.standard.is_empty() {
+        server
+    } else {
+        Some(crate::plugins::merge_semantic_tokens(server, std::mem::take(&mut answer.standard)))
+    };
+    if answer.has_palette()
+        && let (Some(execution), Some(request)) = (execution, palette_request)
+    {
+        let base_count = base.as_ref().map_or(0, |base| base.data.len() / 5);
+        let encoded = plugin_call({
+            let (host, request, snapshot) = (execution.clone(), request.clone(), snapshot.clone());
+            move || {
+                let palette = answer.encode_palette(&request, &host, &snapshot, base_count)?;
+                Some((answer, palette))
+            }
+        })
+        .await
+        .flatten();
+        if let Some((answer, palette)) = encoded
+            && request.is_current(&execution, &snapshot)
+            && answer.palette_is_current(&execution)
+        {
+            base.get_or_insert_with(|| crate::plugins::merge_semantic_tokens(None, Vec::new())).plugin_palette =
+                Some(palette);
+        }
+    }
+    match (base, absent) {
+        (None, Some(error)) => Err(error),
+        (base, _) => Ok(base),
+    }
 }
 
 #[command(trust = trusted)]

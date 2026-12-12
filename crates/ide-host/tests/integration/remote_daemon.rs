@@ -3,6 +3,10 @@
 //! (including `stopCommand` configs such as `docker compose`) and dirty buffers
 //! running until a client sends `"shutdown"` or the backend has been idle long enough.
 
+use ide_core::event::{IdeEvent, LspRefreshKind};
+use ide_core::ids::ServerId;
+use ide_host::plugins::remote_host::{PackageSyncReport, SYNC_PACKAGES};
+use ide_host::plugins::{Consent, PluginHost};
 use ide_host::rpc::{self, ChannelMessage, EventMessage, Invoke, ServerInfo};
 use ide_jsonrpc::{Handler, Peer};
 use parking_lot::Mutex;
@@ -197,6 +201,106 @@ fn pid_alive(pid: u32) -> bool {
         }
         _ => false,
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn semantic_palettes_follow_plugin_sync_edits_and_reconnect_over_ssh() {
+    const ID: &str = "test.semantic-palettes";
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("h");
+    let project = home.join("demo");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = dunce::canonicalize(project).unwrap();
+    let file = project.join("colors.txt");
+    std::fs::write(&file, "abcdefghijklmnopqrstuvwxyz012345 legacy unmarked\n").unwrap();
+    let server_home = tmp.path().join("s");
+    let _guard = DaemonGuard(ide_host::daemon::host_paths(&server_home).unwrap().socket);
+    let desktop = PluginHost::new(
+        tmp.path().join("desktop/plugins"),
+        Arc::new(|_: Option<&str>, _| {}),
+        ide_plugin::Limits::default(),
+    )
+    .unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ide-plugin/tests/fixtures/semantic-palettes");
+    desktop.install_from_dir(&fixture, &Consent::all()).unwrap();
+
+    let ssh = ssh_server(&home, &server_home, &project).await;
+    let (peer, client) = ssh_attach(&ssh, "openidea-test-attach").await;
+    initialize(&peer).await;
+    invoke(&peer, "open_project", json!({ "path": project })).await.unwrap();
+    invoke(&peer, "project_trust_set", json!({ "path": project, "trusted": true, "folder": false })).await.unwrap();
+    let opened = invoke(&peer, "doc_open", json!({ "path": file })).await.unwrap();
+    let doc = json!({ "doc": opened["id"] });
+    assert_eq!(invoke(&peer, "lsp_semantic_tokens", doc.clone()).await.unwrap(), Value::Null);
+
+    let sync = invoke(&peer, SYNC_PACKAGES, json!({ "packages": desktop.remote_packages() })).await.unwrap();
+    assert_eq!(serde_json::from_value::<PackageSyncReport>(sync).unwrap().missing, [ID]);
+    let sync = invoke(
+        &peer,
+        SYNC_PACKAGES,
+        json!({ "packages": desktop.remote_packages(), "files": { (ID): desktop.remote_package_files(ID).unwrap() } }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(serde_json::from_value::<PackageSyncReport>(sync).unwrap().installed, [ID]);
+    let refreshes = || {
+        client
+            .events
+            .lock()
+            .iter()
+            .filter(|m| {
+                m.window.as_deref() == Some("main")
+                    && matches!(
+                        m.event,
+                        IdeEvent::LspRefresh { kind: LspRefreshKind::SemanticTokens, server: ServerId(0) }
+                    )
+            })
+            .count()
+    };
+    until("remote install semantic refresh", || refreshes() == 1).await;
+    let mut answer = invoke(&peer, "lsp_semantic_tokens", doc.clone()).await.unwrap();
+    if answer["pluginPalette"]["retry"] == true {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        answer = invoke(&peer, "lsp_semantic_tokens", doc.clone()).await.unwrap();
+    }
+    assert_eq!(answer["pluginPalette"]["styles"].as_array().unwrap().len(), 32);
+    assert_eq!(answer["tokenTypes"], json!(["property"]));
+
+    invoke(
+        &peer,
+        "doc_edit",
+        json!({ "doc": opened["id"], "baseVersion": opened["version"],
+            "changes": { "changes": [{ "from": 0, "to": 0, "insert": "plain\n" }] } }),
+    )
+    .await
+    .unwrap();
+    let edited = invoke(&peer, "lsp_semantic_tokens", doc.clone()).await.unwrap();
+    assert_eq!(edited["pluginPalette"]["data"][0], 1);
+
+    desktop.set_enabled(ID, false).unwrap();
+    let sync = invoke(&peer, SYNC_PACKAGES, json!({ "packages": desktop.remote_packages() })).await.unwrap();
+    assert_eq!(serde_json::from_value::<PackageSyncReport>(sync).unwrap(), PackageSyncReport::default());
+    until("remote disable semantic refresh", || refreshes() == 2).await;
+    assert_eq!(invoke(&peer, "lsp_semantic_tokens", doc).await.unwrap(), Value::Null);
+    peer.kill();
+    peer.closed().await;
+
+    let (reconnected, _) = ssh_attach(&ssh, "openidea-test-reattach").await;
+    initialize(&reconnected).await;
+    invoke(&reconnected, "open_project", json!({ "path": project })).await.unwrap();
+    let reopened = invoke(&reconnected, "doc_open", json!({ "path": file })).await.unwrap();
+    let doc = json!({ "doc": reopened["id"] });
+    assert_eq!(invoke(&reconnected, "lsp_semantic_tokens", doc.clone()).await.unwrap(), Value::Null);
+    desktop.set_enabled(ID, true).unwrap();
+    let sync = invoke(&reconnected, SYNC_PACKAGES, json!({ "packages": desktop.remote_packages() })).await.unwrap();
+    assert_eq!(serde_json::from_value::<PackageSyncReport>(sync).unwrap(), PackageSyncReport::default());
+    let mut answer = invoke(&reconnected, "lsp_semantic_tokens", doc.clone()).await.unwrap();
+    if answer["pluginPalette"]["retry"] == true {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        answer = invoke(&reconnected, "lsp_semantic_tokens", doc).await.unwrap();
+    }
+    assert_eq!(answer["pluginPalette"]["data"][0], 1, "the reopened dirty document retains its edit");
+    shutdown(&reconnected).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -8,7 +8,7 @@
  */
 import { useProject } from "@/platform/project";
 import { editorFontVars, editorPrefs, fontWeightVars } from "@/platform/editorSettings";
-import { schemeAfterThemeChange, schemeCss } from "@/platform/colorScheme";
+import { editorPaletteKind, schemeAfterThemeChange, schemeCss } from "@/platform/colorScheme";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { useSystemFontStore } from "@/platform/systemFonts";
 import { useContributedSchemes } from "@/platform/themes";
@@ -28,8 +28,10 @@ export function installColorScheme(): () => void {
   const apply = () => {
     const settings = useProject.getState().settings;
     const prefs = editorPrefs(settings);
-    const css = schemeCss(settings?.editor?.colorScheme, prefs.colorOverrides, undefined, prefs.customSchemes);
+    const css = schemeCss(settings?.editor?.colorScheme, prefs.colorOverrides, root, prefs.customSchemes);
     if (el.textContent !== css) el.textContent = css;
+    const palette = editorPaletteKind(settings?.editor?.colorScheme, root, prefs.customSchemes);
+    if (root.dataset.editorPalette !== palette) root.dataset.editorPalette = palette;
     for (const [name, value] of Object.entries(fontVars()))
       if (!value) root.style.removeProperty(name);
       else if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value);
@@ -90,6 +92,7 @@ export function installColorScheme(): () => void {
     clearTimeout(clearPicked);
     observer?.disconnect();
     el.remove();
+    delete root.dataset.editorPalette;
     for (const name of Object.keys(fontVars())) root.style.removeProperty(name);
   };
 }

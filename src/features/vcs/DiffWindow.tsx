@@ -13,11 +13,11 @@ import { tx } from "@/platform/i18n";
 import { AUX_CLOSED, type AuxCloseResult } from "@/platform/auxWindow";
 import { setContext } from "@/platform/context";
 import { isImeKey } from "@/platform/ime";
-import { call, commands, isTauri, type DiffLaunch } from "@/platform/ipc";
+import { call, commands, ideEventsReady, isTauri, onIdeEvent, type DiffLaunch } from "@/platform/ipc";
 import { projectFolder, useProject } from "@/platform/project";
 import { installDiffWindowSave } from "./diffWindowSave";
 import { installInclusionSync } from "./inclusionSync";
-import { restoreRemote } from "@/platform/remote";
+import { restoreRemote, useRemote } from "@/platform/remote";
 import { usePlatform } from "@/platform/platformInfo";
 import { Spinner, T, isPopupOpen, lazyComponent } from "@/ui";
 import { ask, showError } from "@/workbench/messages";
@@ -102,6 +102,24 @@ export function activateDiffWindow(parent: string): () => void {
   let stopSave: (() => void) | undefined;
   let stopLaunch: (() => void) | undefined;
   let stopInclusion: (() => void) | undefined;
+  // The owner's notifications can arrive while the IPC snapshots are in flight.
+  let projectRoot: string | undefined;
+  const startupTrust = new Map<string, boolean>();
+  const stopTrust = onIdeEvent("projectTrustChanged", ({ root, trusted }) => {
+    if (projectRoot === undefined) startupTrust.set(root, trusted);
+    else if (root === projectRoot && useProject.getState().auxiliaryProjectTrusted !== trusted)
+      useProject.setState({ auxiliaryProjectTrusted: trusted });
+  });
+  let startupLoss: Map<string, boolean> | null = new Map();
+  const markLost = (host: string, takenOver: boolean) => {
+    const state = useRemote.getState();
+    if (state.session?.host === host && !state.takenOver) useRemote.setState({ lost: host, takenOver });
+  };
+  const stopLoss = onIdeEvent("remoteConnectionLost", ({ host, takenOver }) => {
+    // Keep routing to the owner; only it may reconnect or replace the session.
+    if (!startupLoss) markLost(host, takenOver === true);
+    else if (!startupLoss.get(host)) startupLoss.set(host, takenOver === true);
+  });
   // A close prompt pauses file switches until the window stays open or closes.
   const enqueue = (run: () => Promise<void>) => {
     const next = pending.then(async () => {
@@ -280,13 +298,27 @@ export function activateDiffWindow(parent: string): () => void {
     });
   };
   void (async () => {
-    await savingReady;
-    await restoreRemote();
+    await Promise.all([savingReady, ideEventsReady()]);
+    if (disposed) return;
+    const session = await restoreRemote(() => !disposed);
+    if (disposed) return;
+    const takenOver = session ? startupLoss?.get(session.host) : undefined;
+    startupLoss = null;
+    if (session && takenOver !== undefined) markLost(session.host, takenOver);
+
+    startupTrust.clear();
     const project = await commands.projectCurrent();
+    if (disposed) return;
     if (!project) throw new Error(tx("The diff’s project is no longer open"));
-    // Settings only: restoring the project's editor session here would overwrite the main window's tabs.
-    useProject.setState({ settings: project.settings });
+    projectRoot = project.root;
+    // Keep only settings and trust here; this window does not own the project or its editor session.
+    useProject.setState({
+      settings: project.settings,
+      auxiliaryProjectTrusted: startupTrust.get(projectRoot) ?? project.trusted,
+    });
+    startupTrust.clear();
     const roots = await call(commands.vcsRoots());
+    if (disposed) return;
     useVcs.setState({
       available: roots.length > 0,
       root: project.root,
@@ -306,9 +338,14 @@ export function activateDiffWindow(parent: string): () => void {
     }
     stopLaunch = off;
     readLaunch();
-  })().catch((error) => useDiff.setState({ error: String(error) }));
+  })().catch((error) => {
+    if (!disposed) useDiff.setState({ error: String(error) });
+  });
   return () => {
     disposed = true;
+    stopTrust();
+    stopLoss();
+    if (projectRoot !== undefined) useProject.setState({ auxiliaryProjectTrusted: null });
     stopClose?.();
     stopSave?.();
     stopLaunch?.();

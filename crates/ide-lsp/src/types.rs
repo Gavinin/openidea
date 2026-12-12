@@ -298,6 +298,29 @@ pub struct SemanticTokens {
     pub data: Vec<u32>,
     pub token_types: Vec<String>,
     pub token_modifiers: Vec<String>,
+    /// Explicit plugin foregrounds, independent of the standard token legend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub plugin_palette: Option<PluginSemanticPalette>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSemanticPalette {
+    pub version: u32,
+    pub styles: Vec<PluginSemanticPaletteStyle>,
+    /// Absolute UTF-16 `[line, col, len, styleIdx]` quads.
+    pub data: Vec<u32>,
+    /// A palette provider missed the soft deadline; the view may retry once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub retry: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+pub struct PluginSemanticPaletteStyle {
+    pub light: u32,
+    pub dark: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]

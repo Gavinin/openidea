@@ -51,15 +51,15 @@ export function clearBackoffs() {
  * for a refresh (`workspace/inlayHint/refresh`…, e.g. after indexing) or it
  * has just (re)started, so requests made while it was down came back empty.
  */
-export function onLspRefresh(kind: LspRefreshKind, fn: () => void): () => void {
+export function onLspRefresh(kind: LspRefreshKind, fn: (server: number) => void): () => void {
   if (!isTauri()) return () => {};
   const starting = new Set<number>();
   const offRefresh = onIdeEvent("lspRefresh", (e) => {
-    if (e.kind === kind) fn();
+    if (e.kind === kind) fn(e.server);
   });
   const offStatus = onIdeEvent("languageServer", (e) => {
     if (e.status === "starting") starting.add(e.server);
-    else if (e.status === "ready" && starting.delete(e.server)) fn();
+    else if (e.status === "ready" && starting.delete(e.server)) fn(e.server);
   });
   return () => {
     offRefresh();

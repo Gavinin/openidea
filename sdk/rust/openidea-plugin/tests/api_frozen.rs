@@ -177,6 +177,12 @@ fn the_released_api_is_unchanged() {
 }
 
 #[test]
+fn sdk_api_version_matches_its_wit() {
+    let wit = version(&root().join("wit"));
+    assert_eq!(openidea_plugin::API_VERSION, format!("{}.{}", wit[0], wit[1]));
+}
+
+#[test]
 fn additions_need_a_newer_version() {
     // A component built from `wit/` imports what `wit/` declares; under a released version an
     // IDE of that release would lack the additions and refuse it.

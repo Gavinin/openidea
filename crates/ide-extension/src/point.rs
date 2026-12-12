@@ -184,6 +184,12 @@ pub trait ExtensionPoint: Send + Sync {
 
     fn placement(&self) -> Placement;
 
+    /// Values passed to `prepare`. A point can keep a package's declaration together
+    /// when its entries must be validated and committed as a unit.
+    fn declarations(&self, pkg: &Package) -> Vec<toml::Value> {
+        pkg.manifest.declarations(self.id())
+    }
+
     /// Parses and validates one declaration without side effects, and works
     /// out the capabilities it needs. `Ui` points validate completely here: the
     /// client's projection is not allowed to fail.

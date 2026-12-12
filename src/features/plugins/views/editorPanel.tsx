@@ -15,7 +15,9 @@ import type { Severity } from "@/bindings";
 import { lineChanges, useEditorRegistry, type TextEditorHandle } from "@/editor/api";
 import { markerBarProblems } from "@/editor/lsp/diagnostics";
 import { semanticHighlights } from "@/editor/lsp/semantic";
+import { paletteHighlights, paletteStyle } from "@/editor/lsp/semantic/palette";
 import { evaluateWhen, useContextKeys } from "@/platform/context";
+import { useProject } from "@/platform/project";
 import { subscribeTheme } from "@/platform/themeWatch";
 import { registerEditorGroupPanel } from "@/workbench/contributions";
 import { usePlugins } from "../store";
@@ -97,6 +99,7 @@ export class PanelEditor implements FrameEditor {
   private readonly documentListeners = new Set<(s: DocumentState) => void>();
   /** Highlight classes → their colour in the current scheme. */
   private readonly colors = new Map<string, string>();
+  private readonly paletteColors = new Map<string, string>();
   private frame = 0;
   private pending = nothingPending();
 
@@ -120,6 +123,7 @@ export class PanelEditor implements FrameEditor {
   bind(handle: TextEditorHandle | null) {
     if (handle === this.handle) return;
     this.unbind();
+    this.paletteColors.clear();
     this.unbind = () => {};
     this.handle = handle;
     this.version++;
@@ -161,13 +165,19 @@ export class PanelEditor implements FrameEditor {
         }
         const semBefore = semanticHighlights(u.startState);
         const semAfter = semanticHighlights(u.state);
-        if (semBefore !== semAfter) {
+        const paletteBefore = paletteHighlights(u.startState);
+        const paletteAfter = paletteHighlights(u.state);
+        if (paletteBefore !== paletteAfter) this.paletteColors.clear();
+        if (semBefore !== semAfter || paletteBefore !== paletteAfter) {
           // New semantic tokens: the lines whose marks differ (in the new document).
           const changed = (from: number, to: number) => {
             const doc = u.state.doc;
             this.schedule({ lines: [doc.lineAt(from).number - 1, doc.lineAt(Math.max(from, to - 1)).number] });
           };
-          RangeSet.compare([semBefore], [semAfter], u.changes, { compareRange: changed, comparePoint: changed });
+          RangeSet.compare([paletteBefore, semBefore], [paletteAfter, semAfter], u.changes, {
+            compareRange: changed,
+            comparePoint: changed,
+          });
         }
       };
       view.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
@@ -187,6 +197,7 @@ export class PanelEditor implements FrameEditor {
   /** The scheme's colours changed: every line's highlights may have. */
   themeChanged() {
     this.colors.clear();
+    this.paletteColors.clear();
     const view = this.handle?.view;
     if (view) this.schedule({ lines: [0, view.state.doc.lines] });
   }
@@ -269,11 +280,11 @@ export class PanelEditor implements FrameEditor {
       end,
     );
     // As the editor layers them: semantic marks inside the syntax spans, so their colour wins.
-    RangeSet.spans([semanticHighlights(state), Decoration.set(syntax)], start, end, {
+    RangeSet.spans([paletteHighlights(state), semanticHighlights(state), Decoration.set(syntax)], start, end, {
       span: (from, until, active) => {
         if (!active.length) return;
         // `active` runs innermost first.
-        const color = this.color(view, active.map((d) => (d.spec.class as string | undefined) ?? "").reverse());
+        const color = this.color(view, [...active].reverse());
         if (!color) return;
         // A token can run over several lines (a block comment): one span per line.
         for (let pos = from; pos < until;) {
@@ -371,20 +382,32 @@ export class PanelEditor implements FrameEditor {
   }
 
   /** The text colour of spans nested with these classes (outermost first), as the current scheme resolves it. */
-  private color(view: EditorView, nested: string[]): string {
-    const key = nested.join("\n");
-    let color = this.colors.get(key);
+  private color(view: EditorView, nested: readonly Decoration[]): string {
+    const classes = nested.map((d) => (d.spec.class as string | undefined) ?? "");
+    const styles = nested.map(paletteStyle);
+    const style = styles.find((s) => s !== undefined);
+    const cache = style ? this.paletteColors : this.colors;
+    const key = style
+      ? `${document.documentElement.dataset.editorPalette}\n${style}\n${classes.join("\n")}`
+      : classes.join("\n");
+    let color = cache.get(key);
     if (color === undefined) {
       // Outside the content DOM, which the editor observes; inside the editor, for its variables.
       const probe = document.createElement("span");
+      if (style) probe.className = "cm-content";
       probe.style.cssText = "position:absolute;visibility:hidden";
       let inner = probe;
-      for (const classes of nested)
-        inner = inner.appendChild(Object.assign(document.createElement("span"), { className: classes }));
+      for (let i = 0; i < classes.length; i++) {
+        const mark = document.createElement("span");
+        mark.className = classes[i]!;
+        const value = styles[i];
+        if (value) mark.setAttribute("style", value);
+        inner = inner.appendChild(mark);
+      }
       view.dom.appendChild(probe);
       color = getComputedStyle(inner).color;
       probe.remove();
-      this.colors.set(key, color);
+      if (!style || cache.size < 512) cache.set(key, color);
     }
     return color;
   }
@@ -448,8 +471,16 @@ function EditorPanel({ pluginId, decl, tabId }: { pluginId: string; decl: Editor
   useEffect(() => editor.bind(handle), [editor, handle]);
   useEffect(() => {
     const off = subscribeTheme(() => editor.themeChanged());
+    const offSettings = useProject.subscribe((s, prev) => {
+      if (s.settings?.editor !== prev.settings?.editor) editor.themeChanged();
+    });
+    const forcedColors = window.matchMedia?.("(forced-colors: active)");
+    const refresh = () => editor.themeChanged();
+    forcedColors?.addEventListener("change", refresh);
     return () => {
       off();
+      offSettings();
+      forcedColors?.removeEventListener("change", refresh);
       editor.dispose();
     };
   }, [editor]);

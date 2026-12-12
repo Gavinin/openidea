@@ -62,6 +62,7 @@ pub mod remote_host;
 mod run_detectors;
 pub mod run_targets;
 pub mod search;
+mod semantic_palettes;
 mod semantic_tokens;
 mod skills;
 mod snippets;
@@ -87,8 +88,10 @@ pub use market::{
     reachable_from as market_href_reachable_from, read_url as read_market_url, resolve as resolve_market_href,
 };
 pub use points::{COMMANDS, CommandDecl, register_builtin_points};
+pub(crate) use providers::{
+    PaletteRequest, RenameEdits, collect_semantic_tokens, editor_plugin_host, editor_providers as editor_providers_for,
+};
 pub use providers::{ProviderKind, set_editor_providers};
-pub(crate) use providers::{RenameEdits, editor_plugin_host, editor_providers as editor_providers_for};
 pub(crate) use semantic_tokens::merge as merge_semantic_tokens;
 pub use theme::{ThemeDef, ThemeKind};
 pub use types::*;
@@ -414,6 +417,8 @@ pub struct PluginHost {
     devices: Arc<devices::Devices>,
     /// `[[contributes.providers]]` of enabled plugins.
     providers: Arc<providers::Providers>,
+    palette_changes: Arc<AtomicBool>,
+    pub(crate) palette_projects: RwLock<std::sync::Weak<crate::Host>>,
     navigation: Mutex<navigation::NavigationIndex>,
     endpoints: Mutex<endpoints::Endpoints>,
     web_ptys: Mutex<BTreeMap<String, Vec<web::WebPtySession>>>,
@@ -499,8 +504,17 @@ impl PluginHost {
         let registry = Arc::new(ExtensionRegistry::new());
         let extension_changes: dependencies::PendingChanges = Arc::default();
         let changes = extension_changes.clone();
+        let palette_changes = Arc::new(AtomicBool::new(false));
+        let pending_palettes = palette_changes.clone();
+        let linked_watches = linked_watch::LinkedWatches::default();
+        let wake = linked_watches.wake();
         registry.set_change_listener(Arc::new(move |point, _owner| {
-            changes.lock().insert(point.to_owned());
+            if point == semantic_palettes::POINT_ID {
+                pending_palettes.store(true, Ordering::Release);
+                wake.notify();
+            } else {
+                changes.lock().insert(point.to_owned());
+            }
         }));
         let ui = UiStore::new();
         let index = Arc::new(ContributionIndex::new(
@@ -565,6 +579,8 @@ impl PluginHost {
             skills,
             devices,
             providers,
+            palette_changes,
+            palette_projects: RwLock::default(),
             navigation: Mutex::default(),
             endpoints: Mutex::default(),
             web_ptys: Mutex::default(),
@@ -575,7 +591,7 @@ impl PluginHost {
             shared,
             queues: Mutex::default(),
             lifecycle: ReentrantMutex::new(()),
-            linked_watches: Default::default(),
+            linked_watches,
             initial_load: (Mutex::new(false), Condvar::new()),
             startup_finished: AtomicBool::new(false),
             fired_activations: Mutex::new(Vec::new()),
@@ -2498,9 +2514,26 @@ impl PluginHost {
         self.flush_events_at(Instant::now());
     }
 
+    /// The registry only marks the batch dirty. Send after the lifecycle transaction has ended.
+    fn flush_palette_changes(&self) {
+        if !self.palette_changes.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(lifecycle) = self.lifecycle.try_lock() else { return };
+        let changed = self.palette_changes.swap(false, Ordering::AcqRel);
+        drop(lifecycle);
+        let host = if changed { self.palette_projects.read().upgrade() } else { None };
+        if let Some(host) = host
+            && host.plugin_host().is_some_and(|p| std::ptr::eq(Arc::as_ptr(&p), self))
+        {
+            host.plugin_palette_changed();
+        }
+    }
+
     #[doc(hidden)]
     pub fn flush_events_at(&self, now: Instant) {
         self.reload_changed_links();
+        self.flush_palette_changes();
         self.queue_watched_changes(now);
         self.queue_due_timers(now);
         let running: BTreeSet<String> = self
@@ -3298,6 +3331,16 @@ impl PluginHost {
     /// The plugin's running instance, instantiating and activating its code
     /// first if needed. Returns whether it was activated now.
     fn ensure_active(&self, plugin: &Arc<LoadedPlugin>, client: Option<&str>) -> IdeResult<(Arc<Actor>, bool)> {
+        self.ensure_active_if(plugin, client, || true)
+    }
+
+    fn ensure_active_if(
+        &self,
+        plugin: &Arc<LoadedPlugin>,
+        client: Option<&str>,
+        can_activate: impl Fn() -> bool,
+    ) -> IdeResult<(Arc<Actor>, bool)> {
+        let check_activation = || if can_activate() { Ok(()) } else { Err(IdeError::cancelled()) };
         for _ in 0..2 {
             self.check_not_uninstalling(plugin)?;
             let current = plugin.runtime.lock().clone();
@@ -3337,6 +3380,8 @@ impl PluginHost {
             let Some(wasm) = plugin.manifest().wasm.clone() else {
                 return Err(IdeError::unavailable(format!("plugin {:?} has no code", plugin.id())));
             };
+            // A document request may have gone stale while waiting on `activating`.
+            check_activation()?;
             let started = Instant::now();
             let granted = plugin.meta.lock().granted.clone();
             let api: Arc<dyn HostApi> =
@@ -3349,10 +3394,10 @@ impl PluginHost {
                 host: api,
                 limits: self.limits,
             };
-            let instance = self
-                .engine
-                .compile_cached(&plugin.dir().join(wasm), &self.component_cache())
-                .and_then(|component| Runtime::instantiate(&self.engine, &component, setup));
+            let component = self.engine.compile_cached(&plugin.dir().join(wasm), &self.component_cache());
+            // Compilation may be slow; instantiation itself can execute guest code.
+            check_activation()?;
+            let instance = component.and_then(|component| Runtime::instantiate(&self.engine, &component, setup));
             let mut rt = match instance {
                 Ok(rt) => rt,
                 Err(e) => {
@@ -3364,6 +3409,7 @@ impl PluginHost {
                     return Err(IdeError::internal(format!("plugin {:?} {e}", plugin.id())));
                 }
             };
+            check_activation()?;
             plugin.meta.lock().has_run_target_validation = rt.has_run_target_validation();
             let crash = match rt.activate() {
                 Ok(_) => None,
@@ -3536,12 +3582,13 @@ impl PluginHost {
         self.clear_plugin_navigation(plugin.id());
         self.clear_plugin_endpoints(plugin.id());
         tracing::warn!(plugin = %plugin.id(), "{error}");
+        {
+            let mut meta = plugin.meta.lock();
+            meta.status = PluginStatus::Failed;
+            meta.error = Some(error);
+        }
         self.registry.dispose_plugin(plugin.id());
         self.clear_provider_diagnostics(plugin.id());
-        let mut meta = plugin.meta.lock();
-        meta.status = PluginStatus::Failed;
-        meta.error = Some(error);
-        drop(meta);
         self.stop_web_ptys(plugin.id());
     }
 

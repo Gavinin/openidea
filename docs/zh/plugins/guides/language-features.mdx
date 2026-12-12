@@ -169,6 +169,66 @@ impl SemanticTokens for MyPlugin {
 合并，重叠处以插件为准，所以配色方案会像对待服务器 token 一样为它们着色。每次编辑后都会重新请求；每个文档最多
 65,536 个。
 
+### 插件独立语义调色板（API 1.24）
+
+如果标准 token 类型不够用，可以用调色板只改指定文字的前景色，保留原有的语法、LSP token 和编辑器配色。
+在声明 `semantic-tokens` provider 的同一个包中添加：
+
+```toml
+engines.openidea = "^1.24"
+wasm = "dist/plugin.wasm"
+
+[[contributes.providers]]
+kinds = ["semantic-tokens"]
+languages = ["plaintext"]
+
+[[contributes.semanticPalettes]]
+id = "identifiers"
+light = ["#006747", "#904C00"]
+dark = ["#65DBA9", "#FBC16D"]
+```
+
+```rust
+use openidea_plugin::semantic_tokens::{
+    Document, PaletteId, PaletteSemanticToken, PaletteSemanticTokens, PaletteSlot, PaletteToken,
+};
+use openidea_plugin::{Range, register_plugin, text};
+
+impl PaletteSemanticTokens for MyPlugin {
+    fn palette_semantic_tokens(&mut self, doc: &Document) -> Vec<PaletteSemanticToken> {
+        let Some(word) = doc.text.strip_prefix("label: ") else { return vec![] };
+        let name = word.split_whitespace().next().unwrap_or_default();
+        if name.is_empty() || !word.starts_with(name) { return vec![]; }
+        let range = Range { start: text::position(&doc.text, 7), end: text::position(&doc.text, 7 + name.len()) };
+        vec![PaletteSemanticToken::Palette(PaletteToken::new(
+            range, PaletteId::new("identifiers").unwrap(), PaletteSlot::new(0).unwrap(),
+        ))]
+    }
+}
+
+register_plugin!(MyPlugin, palette_semantic_tokens);
+```
+
+同一个 provider 可用 `PaletteSemanticToken::Standard` 返回普通 token。注册宏的 `palette_semantic_tokens` 与
+`semantic_tokens` 参数互斥。现有 WIT world 不变：非 Rust 插件可用精确的 kind `openidea-palette-v1`，
+并返回恰好两个 modifier：声明的 ID 与规范十进制下标（`"0"`–`"63"`，无前导零）。
+
+一个包最多可声明八个调色板。ID 为 1–16 个 ASCII 字符，首字符为小写字母，其余只能是小写字母、数字或连字符；
+同一包内 ID 不得重复。明暗数组均为 1–64 项，且必须等长；每项是不透明的 `#RRGGBB`，可以重复。
+
+范围从零开始，用 UTF-16 计数，必须单行、非空且右端不含。明暗数组的下标从零开始，宿主只在调用插件自己包内
+被签名覆盖的清单中查找。无效标记会被忽略。调色板标记重叠时，第一个合法标记胜出（先按 provider 注册顺序，
+再按返回顺序）。每个文档最多使用 512 个明暗色对，调色板 mark 与基础 token 合计最多 65,536 个；基础 token
+不因调色板被截断。不需要语言服务器或额外权限。
+
+明暗值跟随实际的**编辑器配色方案**。权威语法着色、链接和非活动代码保留原样；高对比、系统强制颜色或未知
+方案会使用原有前景。调色板遵守高亮级别、大文件保护和项目授权，适用于已连接工作文件的 Diff 编辑器，
+不适用于历史或暂存区快照。请确保颜色在两种默认编辑器背景上都清晰可读，可参考仓库的
+[32 色夹具](https://github.com/l0ng-ai/openidea/tree/main/crates/ide-plugin/tests/fixtures/semantic-palettes)。
+
+API 1.24 尚在开发中；等支持调色板的 OpenIDEA 正式版发布后再发布插件包。旧 IDE 应继续使用较早的插件包，
+不要降低调色板包的 `engines.openidea` 要求来安装到旧 IDE。
+
 ## 悬停
 
 `hover`（API 1.3）在悬停提示中追加 Markdown。宿主同时询问语言服务器和插件，先显示服务器的内容，

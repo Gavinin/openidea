@@ -72,6 +72,15 @@ struct Decl {
     languages: Vec<String>,
 }
 
+pub(super) fn declares_provider(pkg: &Package, kind: ProviderKind) -> Result<bool, String> {
+    for decl in pkg.manifest.declarations(POINT_ID) {
+        if decode::<Decl>(POINT_ID, decl)?.kinds.contains(&kind) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// (sequence, plugin, kinds, languages) of one declaration.
 type Declared = (u64, String, Vec<ProviderKind>, Vec<String>);
 
@@ -80,6 +89,7 @@ type Declared = (u64, String, Vec<ProviderKind>, Vec<String>);
 pub struct Providers {
     items: RwLock<Vec<Declared>>,
     seq: AtomicU64,
+    pub(super) semantic_palettes: Arc<super::semantic_palettes::SemanticPalettes>,
 }
 
 impl Providers {
@@ -314,8 +324,10 @@ pub(super) fn secret(_pkg: &Package, decl: toml::Value) -> Result<UiDecl, String
 
 // ---- dispatch ---------------------------------------------------------------
 
+use super::semantic_palettes::{self, MARKER, Mark, Registration};
 use super::{LoadedPlugin, PluginEvent, PluginHost, PluginStatus};
-use ide_core::CancellationToken;
+use ide_core::{CancellationToken, DocId};
+use ide_lsp::types::PluginSemanticPalette;
 use ide_plugin::{
     ActorError, CallError, CodeAction, CompletionItem, InlineSuggestion, LineMarker, Location, Pending, PluginHover,
     PluginInlayHint, ProviderDocument, Runtime, SemanticToken,
@@ -363,7 +375,208 @@ pub(crate) fn editor_plugin_host() -> Option<Arc<PluginHost>> {
     EDITOR_PROVIDERS.read().as_ref()?.upgrade()
 }
 
+#[derive(Default)]
+pub(crate) struct SemanticProviderAnswer {
+    pub standard: Vec<SemanticToken>,
+    palettes: Vec<PaletteProviderAnswer>,
+}
+
+struct PaletteProviderAnswer {
+    source: Arc<LoadedPlugin>,
+    registration: Arc<Registration>,
+    marks: Vec<Mark>,
+    late: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct PaletteRequest {
+    pub project: Arc<crate::Project>,
+    pub window: String,
+    pub document: DocId,
+}
+
+impl PaletteRequest {
+    pub(crate) fn is_current(&self, plugins: &PluginHost, doc: &ProviderDocument) -> bool {
+        let Some(host) = plugins.palette_projects.read().upgrade() else { return false };
+        host.plugin_host().is_some_and(|current| std::ptr::eq(Arc::as_ptr(&current), plugins))
+            && host.project(&self.window).is_ok_and(|p| Arc::ptr_eq(&p, &self.project))
+            && self
+                .project
+                .documents
+                .identity(self.document)
+                .is_ok_and(|(path, version)| path == doc.path && u64::from(version) == doc.version)
+            && self.project.is_trusted()
+    }
+}
+
+impl SemanticProviderAnswer {
+    pub(crate) fn has_palette(&self) -> bool {
+        !self.palettes.is_empty()
+    }
+
+    pub(crate) fn encode_palette(
+        &mut self,
+        request: &PaletteRequest,
+        host: &PluginHost,
+        doc: &ProviderDocument,
+        base_count: usize,
+    ) -> Option<PluginSemanticPalette> {
+        if !request.is_current(host, doc) {
+            return None;
+        }
+        self.palettes.retain(|p| host.palette_is_current(&p.source, &p.registration));
+        let retry = self.palettes.iter().any(|p| p.late);
+        let batches = self.palettes.iter().map(|p| (p.registration.as_ref(), p.marks.as_slice()));
+        semantic_palettes::encode(&doc.text, base_count, batches, retry)
+    }
+
+    pub(crate) fn palette_is_current(&self, host: &PluginHost) -> bool {
+        self.palettes.iter().all(|p| host.palette_is_current(&p.source, &p.registration))
+    }
+}
+
+type SemanticCandidates = Vec<(Arc<LoadedPlugin>, Option<Arc<Registration>>)>;
+
+pub(crate) fn collect_semantic_tokens(
+    legacy: Option<Arc<PluginHost>>,
+    execution: Option<Arc<PluginHost>>,
+    request: Option<PaletteRequest>,
+    doc: Arc<ProviderDocument>,
+) -> SemanticProviderAnswer {
+    let request = request.as_ref();
+    if let (Some(legacy), Some(execution)) = (&legacy, &execution)
+        && Arc::ptr_eq(legacy, execution)
+    {
+        let candidates = execution.semantic_candidates(&doc, request, true);
+        return execution.call_semantic(candidates, doc, request);
+    }
+    let execution = execution.as_ref().and_then(|h| {
+        let candidates = h.semantic_candidates(&doc, request, false);
+        (!candidates.is_empty()).then_some((h, candidates))
+    });
+    let legacy = legacy.as_ref().and_then(|h| {
+        let opted: HashSet<_> = execution.iter().flat_map(|(_, list)| list.iter().map(|(p, _)| p.id())).collect();
+        let mut candidates = h.semantic_candidates(&doc, None, true);
+        candidates.retain(|(p, _)| !opted.contains(p.id()));
+        (!candidates.is_empty()).then_some((h, candidates))
+    });
+    match (legacy, execution) {
+        (Some((legacy, old)), Some((execution, new))) => std::thread::scope(|scope| {
+            let palette_doc = doc.clone();
+            let palette = scope.spawn(move || execution.call_semantic(new, palette_doc, request));
+            let mut answer = legacy.call_semantic(old, doc, None);
+            if let Ok(palette) = palette.join() {
+                answer.standard.extend(palette.standard);
+                answer.palettes = palette.palettes;
+            }
+            answer
+        }),
+        (Some((host, list)), None) => host.call_semantic(list, doc, None),
+        (None, Some((host, list))) => host.call_semantic(list, doc, request),
+        (None, None) => SemanticProviderAnswer::default(),
+    }
+}
+
 impl PluginHost {
+    pub(crate) fn has_semantic_palettes(&self) -> bool {
+        !self.providers.semantic_palettes.is_empty()
+    }
+
+    fn semantic_candidates(
+        &self,
+        doc: &ProviderDocument,
+        request: Option<&PaletteRequest>,
+        include_legacy: bool,
+    ) -> SemanticCandidates {
+        let request = request.filter(|r| r.is_current(self, doc));
+        self.provider_plugins(ProviderKind::SemanticTokens, &doc.language)
+            .into_iter()
+            .filter_map(|p| {
+                if !semantic_palettes::opted_in(p.manifest()) {
+                    return include_legacy.then_some((p, None));
+                }
+                let request = request?;
+                if let Some(root) = &p.dev_root
+                    && (root != &request.project.root
+                        || !doc.path.starts_with(root)
+                        || !dunce::canonicalize(&doc.path).is_ok_and(|path| path.starts_with(root)))
+                {
+                    return None;
+                }
+                let registration = self.providers.semantic_palettes.get(&p.pkg)?;
+                Some((p, Some(registration)))
+            })
+            .collect()
+    }
+
+    fn palette_is_current(&self, plugin: &Arc<LoadedPlugin>, reg: &Registration) -> bool {
+        self.get(plugin.id()).is_ok_and(|p| Arc::ptr_eq(&p, plugin) && usable_provider(&p))
+            && self.providers.semantic_palettes.is_current(&plugin.pkg, reg)
+    }
+
+    fn call_semantic(
+        self: &Arc<Self>,
+        candidates: SemanticCandidates,
+        doc: Arc<ProviderDocument>,
+        request: Option<&PaletteRequest>,
+    ) -> SemanticProviderAnswer {
+        let mut out = SemanticProviderAnswer::default();
+        let mut owners = HashMap::new();
+        let calls = candidates.into_iter().map(|(plugin, registration)| {
+            let guard = registration.and_then(|registration| {
+                let request = request?.clone();
+                owners.insert(plugin.id().to_owned(), out.palettes.len());
+                out.palettes.push(PaletteProviderAnswer {
+                    source: plugin.clone(),
+                    registration: registration.clone(),
+                    marks: Vec::new(),
+                    late: false,
+                });
+                Some((self.clone(), plugin.clone(), registration, request))
+            });
+            let request_doc = doc.clone();
+            let current = move || {
+                guard.as_ref().is_none_or(|(host, source, registration, request)| {
+                    host.palette_is_current(source, registration) && request.is_current(host, &request_doc)
+                })
+            };
+            let doc = doc.clone();
+            (plugin, current.clone(), move |rt: &mut Runtime, timeout| {
+                if !current() {
+                    return Ok(Vec::new());
+                }
+                rt.provide_semantic_tokens(&doc, timeout)
+            })
+        });
+        let (answers, late) = self.edit_calls_prepared(calls);
+        for (plugin, tokens) in answers {
+            let palette = owners
+                .get(plugin.id())
+                .and_then(|&i| out.palettes.get_mut(i))
+                .filter(|p| Arc::ptr_eq(&p.source, &plugin) && self.palette_is_current(&plugin, &p.registration));
+            if let Some(palette) = palette {
+                for token in tokens {
+                    if token.kind != MARKER {
+                        out.standard.push(token);
+                    } else if let Some(mark) = palette.registration.resolve(token) {
+                        palette.marks.push(mark);
+                    } else {
+                        palette.registration.warn_once();
+                    }
+                }
+            } else {
+                out.standard.extend(tokens.into_iter().filter(|t| t.kind != MARKER));
+            }
+        }
+        for id in late {
+            if let Some(&i) = owners.get(&id) {
+                out.palettes[i].late = true;
+            }
+        }
+        out.palettes.retain(|p| p.late || !p.marks.is_empty());
+        out
+    }
+
     /// Usable plugins declaring `kind` for `language`.
     pub(super) fn provider_plugins(&self, kind: ProviderKind, language: &str) -> Vec<Arc<LoadedPlugin>> {
         self.providers
@@ -466,15 +679,25 @@ impl PluginHost {
         plugins: Vec<Arc<LoadedPlugin>>,
         f: impl FnOnce(&mut Runtime, Duration) -> Result<R, CallError> + Clone + Send + 'static,
     ) -> (Vec<(Arc<LoadedPlugin>, R)>, Vec<String>) {
+        self.edit_calls_prepared(plugins.into_iter().map(|plugin| (plugin, || true, f.clone())))
+    }
+
+    fn edit_calls_prepared<R: Send + 'static, G, F>(
+        &self,
+        plugins: impl IntoIterator<Item = (Arc<LoadedPlugin>, G, F)>,
+    ) -> (Vec<(Arc<LoadedPlugin>, R)>, Vec<String>)
+    where
+        G: Fn() -> bool,
+        F: FnOnce(&mut Runtime, Duration) -> Result<R, CallError> + Send + 'static,
+    {
         let (soft, hard) = (self.limits.edit_soft, self.limits.edit_hard);
         let queued: Vec<_> = plugins
             .into_iter()
-            .filter_map(|plugin| {
-                let (actor, activated) = self.ensure_active(&plugin, None).ok()?;
+            .filter_map(|(plugin, can_activate, f)| {
+                let (actor, activated) = self.ensure_active_if(&plugin, None, can_activate).ok()?;
                 if activated {
                     self.changed();
                 }
-                let f = f.clone();
                 let started = Instant::now();
                 let call = actor.submit(Some(soft), move |rt| f(rt, hard));
                 Some((plugin, actor, started, call))
@@ -751,12 +974,16 @@ impl PluginHost {
 
     pub fn provide_semantic_tokens(&self, doc: &ProviderDocument) -> Vec<SemanticToken> {
         let d = Arc::new(doc.clone());
-        self.edit_calls(ProviderKind::SemanticTokens, &doc.language, move |rt, timeout| {
-            rt.provide_semantic_tokens(&d, timeout)
-        })
-        .into_iter()
-        .flat_map(|(_, tokens)| tokens)
-        .collect()
+        let plugins = self
+            .provider_plugins(ProviderKind::SemanticTokens, &doc.language)
+            .into_iter()
+            .filter(|p| !semantic_palettes::opted_in(p.manifest()))
+            .collect();
+        self.edit_calls_plugins(plugins, move |rt, timeout| rt.provide_semantic_tokens(&d, timeout))
+            .into_iter()
+            .flat_map(|(_, tokens)| tokens)
+            .filter(|t| t.kind != MARKER)
+            .collect()
     }
 
     pub fn provide_diagnostics(
@@ -980,6 +1207,50 @@ mod tests {
         assert!(providers.diagnostic_generations("text").is_empty());
         let _reloaded = declare("plugin-0", ProviderKind::Diagnostics, "text");
         assert_ne!(providers.diagnostic_generations("text")["plugin-0"], after["plugin-0"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_selected_palette_does_not_activate_after_trust_is_revoked() {
+        use crate::plugins::Consent;
+        use crate::{Host, HostConfig, ops};
+        use std::path::Path;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(tmp.path()).unwrap();
+        let root = base.join("project");
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("colors.txt");
+        std::fs::write(&path, "abcdefghijklmnopqrstuvwxyz012345 legacy unmarked").unwrap();
+        let host = Arc::new(Host::new(HostConfig::for_test(&base)));
+        host.set_project_trust(&root, true, false).await.unwrap();
+        let project = host.open_project("main", &root).unwrap();
+        project.lsp.set_servers_hook(Box::new(|_, _| vec![]));
+        let open = ops::doc::doc_open(&host, "main", path.clone()).await.unwrap();
+        let doc = Arc::new(ProviderDocument {
+            path,
+            language: open.language.to_string(),
+            version: u64::from(open.version),
+            text: open.text,
+        });
+        let request = PaletteRequest { project, window: "main".to_owned(), document: open.id };
+        let plugins = Arc::new(
+            PluginHost::new(base.join("plugins"), Arc::new(|_: Option<&str>, _| {}), Default::default()).unwrap(),
+        );
+        host.set_plugin_host(&plugins);
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ide-plugin/tests/fixtures/semantic-palettes");
+        plugins.install_from_dir(&fixture, &Consent::all()).unwrap();
+        let candidates = plugins.semantic_candidates(&doc, Some(&request), false);
+        assert_eq!(candidates.len(), 1);
+        let plugin = candidates[0].0.clone();
+        assert_eq!(plugin.status(), PluginStatus::Inactive);
+
+        // The selected provider is still registered when the pending request reaches dispatch.
+        host.set_project_trust(&root, false, false).await.unwrap();
+        let result = plugins.call_semantic(candidates, doc, Some(&request));
+        assert!(!result.has_palette());
+        assert!(result.standard.is_empty());
+        assert_eq!(plugin.status(), PluginStatus::Inactive);
+        assert!(plugin.runtime.lock().is_none());
     }
 
     #[test]

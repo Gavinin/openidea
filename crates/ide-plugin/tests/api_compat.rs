@@ -29,6 +29,7 @@ fn components() -> Vec<PathBuf> {
         repo().join("crates/ide-plugin/tests/fixtures/hello/dist/plugin.wasm"),
         repo().join("crates/ide-plugin/tests/fixtures/indexer/dist/plugin.wasm"),
         repo().join("crates/ide-plugin/tests/fixtures/semantic-tokens/dist/plugin.wasm"),
+        repo().join("crates/ide-plugin/tests/fixtures/semantic-palettes/dist/plugin.wasm"),
         repo().join("crates/ide-plugin/tests/fixtures/hover/dist/plugin.wasm"),
         repo().join("crates/ide-plugin/tests/fixtures/diagnostics/dist/plugin.wasm"),
         repo().join("crates/ide-plugin/tests/fixtures/inlay-hints/dist/plugin.wasm"),
@@ -117,7 +118,7 @@ fn the_sdk_mock_grants_every_capability_without_a_value() {
 
 #[test]
 fn the_version_check_runs_compatible_components_and_explains_the_rest() {
-    let host = v("1.23.0");
+    let host = v("1.24.0");
     for ok in [
         "1.0.0",
         "1.3.0",
@@ -141,15 +142,16 @@ fn the_version_check_runs_compatible_components_and_explains_the_rest() {
         "1.21.0",
         "1.22.0",
         "1.23.0",
+        "1.24.0",
         "1.0.0-rc.1",
     ] {
         assert_eq!(check_api(&v(ok), &host), Ok(()), "{ok}");
     }
-    let newer = check_api(&v("1.24.0"), &host).unwrap_err();
-    assert!(newer.contains("1.24") && newer.contains("update OpenIDEA"), "{newer}");
+    let newer = check_api(&v("1.25.0"), &host).unwrap_err();
+    assert!(newer.contains("1.25") && newer.contains("update OpenIDEA"), "{newer}");
     assert!(check_api(&v("2.0.0"), &host).unwrap_err().contains("update OpenIDEA"));
     let older = check_api(&v("0.2.0"), &host).unwrap_err();
-    assert!(older.contains("rebuild it with the 1.23 SDK"), "{older}");
+    assert!(older.contains("rebuild it with the 1.24 SDK"), "{older}");
     // 0.x: every minor is its own API.
     assert_eq!(check_api(&v("0.2.0"), &v("0.2.5")), Ok(()));
     assert!(check_api(&v("0.1.0"), &v("0.2.0")).is_err());
@@ -173,6 +175,20 @@ fn shipped_components_are_built_for_this_api() {
         let built_for = engine.check_component(&component).unwrap_or_else(|e| panic!("{}: {e}", wasm.display()));
         let built_for = built_for.unwrap_or_else(|| panic!("{} uses no plugin interface", wasm.display()));
         assert_eq!((built_for.major, built_for.minor), (host.major, host.minor), "{}", wasm.display());
+    }
+}
+
+#[test]
+fn palettes_and_the_released_semantic_fixture_export_the_same_world() {
+    let engine = PluginEngine::new().unwrap();
+    for (name, expected) in [("semantic-tokens-v1.22", v("1.22.0")), ("semantic-palettes", host_api())] {
+        let wasm = repo().join("crates/ide-plugin/tests/fixtures").join(name).join("dist/plugin.wasm");
+        let component = engine.compile(&wasm).unwrap();
+        assert_eq!(engine.check_component(&component), Ok(Some(expected.clone())));
+        let exports: Vec<String> =
+            component.component_type().exports(engine.engine()).map(|(name, _)| name.to_owned()).collect();
+        assert!(exports.contains(&format!("openidea:plugin/semantic-tokens-provider@{expected}")), "{exports:?}");
+        assert!(!exports.iter().any(|name| name.contains("palette")), "{exports:?}");
     }
 }
 

@@ -427,9 +427,24 @@ impl Host {
     }
 
     /// Associates the plugin runtime that executes this host's project operations.
-    pub fn set_plugin_host(&self, plugins: &Arc<plugins::PluginHost>) {
-        *self.plugin_host.write() = Arc::downgrade(plugins);
+    pub fn set_plugin_host(self: &Arc<Self>, plugins: &Arc<plugins::PluginHost>) {
+        *plugins.palette_projects.write() = Arc::downgrade(self);
+        let next = Arc::downgrade(plugins);
+        let previous = std::mem::replace(&mut *self.plugin_host.write(), next.clone());
+        if !previous.ptr_eq(&next) && !previous.ptr_eq(&std::sync::Weak::new()) {
+            self.plugin_palette_changed();
+        }
     }
+
+    pub(crate) fn plugin_palette_changed(&self) {
+        for project in self.projects() {
+            project.sink.emit(ide_core::IdeEvent::LspRefresh {
+                kind: ide_core::event::LspRefreshKind::SemanticTokens,
+                server: ide_core::ServerId(0),
+            });
+        }
+    }
+
     pub(crate) fn plugin_host(&self) -> Option<Arc<plugins::PluginHost>> {
         self.plugin_host.read().upgrade()
     }

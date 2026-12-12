@@ -187,6 +187,77 @@ strings in the WIT). Tokens join the language server's and win where they overla
 the colour scheme styles them like the server's. They are requested again after each edit;
 at most 65,536 per document.
 
+### Plugin-owned semantic palettes (API 1.24)
+
+Use a palette when a token type is not enough: it changes only the foreground of the
+marked text, leaving the existing syntax, LSP tokens and colour scheme in place. Declare
+one in the same package as your `semantic-tokens` provider:
+
+```toml
+engines.openidea = "^1.24"
+wasm = "dist/plugin.wasm"
+
+[[contributes.providers]]
+kinds = ["semantic-tokens"]
+languages = ["plaintext"]
+
+[[contributes.semanticPalettes]]
+id = "identifiers"
+light = ["#006747", "#904C00"]
+dark = ["#65DBA9", "#FBC16D"]
+```
+
+```rust
+use openidea_plugin::semantic_tokens::{
+    Document, PaletteId, PaletteSemanticToken, PaletteSemanticTokens, PaletteSlot, PaletteToken,
+};
+use openidea_plugin::{Range, register_plugin, text};
+
+impl PaletteSemanticTokens for MyPlugin {
+    fn palette_semantic_tokens(&mut self, doc: &Document) -> Vec<PaletteSemanticToken> {
+        let Some(word) = doc.text.strip_prefix("label: ") else { return vec![] };
+        let name = word.split_whitespace().next().unwrap_or_default();
+        if name.is_empty() || !word.starts_with(name) { return vec![]; }
+        let range = Range { start: text::position(&doc.text, 7), end: text::position(&doc.text, 7 + name.len()) };
+        vec![PaletteSemanticToken::Palette(PaletteToken::new(
+            range, PaletteId::new("identifiers").unwrap(), PaletteSlot::new(0).unwrap(),
+        ))]
+    }
+}
+
+register_plugin!(MyPlugin, palette_semantic_tokens);
+```
+
+Return `PaletteSemanticToken::Standard` for ordinary tokens in the same provider. The
+`palette_semantic_tokens` and `semantic_tokens` macro arguments are mutually exclusive.
+The existing WIT world is unchanged: a non-Rust guest can use the exact token kind
+`openidea-palette-v1` with exactly two modifiers, the declared ID and the slot as
+canonical decimal (`"0"`–`"63"`, without leading zeroes).
+
+A package can declare up to eight palettes. IDs are 1–16 ASCII characters, starting
+with a lowercase letter and followed by lowercase letters, digits or hyphens. IDs
+must be unique within the package. Both arrays must have the same length (1–64) and
+contain opaque `#RRGGBB` colours; repeated colours are allowed.
+
+Use nonempty, single-line, half-open ranges in zero-based UTF-16. Slots index the
+light and dark arrays from zero; the host resolves them only in the calling plugin's
+signed manifest. Invalid marks are ignored. Where palette marks overlap, the first valid
+mark wins (provider registration order, then return order). The host allows at most 512
+used colour pairs and 65,536 marks **including** the existing semantic tokens, which keep
+priority for the budget. No language server or extra capability is required.
+
+The editor selects the light or dark value from the active **editor colour scheme**.
+Authoritative syntax colours, links and inactive code retain their styles; High Contrast,
+forced colours and unknown schemes use the underlying foreground. Palettes respect the
+editor's highlighting level, large-file protection and workspace trust. They work in
+attached working-file diff panes, not history or staged snapshots. Choose colours with
+enough contrast on both default editor backgrounds. See the repository's
+[32-colour fixture](https://github.com/l0ng-ai/openidea/tree/main/crates/ide-plugin/tests/fixtures/semantic-palettes).
+
+API 1.24 is in development. Only publish a palette package once an OpenIDEA release
+implements it. Keep an earlier package version for older IDEs; do not lower the
+`engines.openidea` requirement to make a palette package install there.
+
 ## Hover
 
 `hover` (API 1.3) adds Markdown to the hover. The host asks the language server and the

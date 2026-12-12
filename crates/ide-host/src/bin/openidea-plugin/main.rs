@@ -1217,6 +1217,59 @@ command = "acme-tool"
         assert!(err.contains(".md or .markdown"), "{err}");
     }
 
+    #[test]
+    fn palette_packages_validate_the_api_and_sign_the_manifest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ide-plugin/tests/fixtures/semantic-palettes");
+        let src = tmp.path().join("palette");
+        std::fs::create_dir_all(src.join("dist")).unwrap();
+        std::fs::copy(fixture.join("dist/plugin.wasm"), src.join("dist/plugin.wasm")).unwrap();
+        let path = src.join("plugin.toml");
+        let manifest = std::fs::read_to_string(fixture.join("plugin.toml")).unwrap();
+        let archive = tmp.path().join("palette.oiplugin");
+        let key = tmp.path().join("test.key");
+        std::fs::write(&key, PublisherKey::from_seed([9; 32]).seed_base64()).unwrap();
+        let args = strings(&[
+            src.to_str().unwrap(),
+            "--key",
+            key.to_str().unwrap(),
+            "--publisher",
+            "test",
+            "--out",
+            archive.to_str().unwrap(),
+        ]);
+
+        std::fs::write(&path, manifest.replace("^1.24", "^1.23")).unwrap();
+        for err in [check(&src).unwrap_err(), cmd_pack(&args).unwrap_err()] {
+            assert!(err.contains("semanticPalettes") && err.contains("^1.24"), "{err}");
+        }
+        assert!(!archive.exists());
+
+        std::fs::write(&path, &manifest).unwrap();
+        cmd_pack(&args).unwrap();
+        check_path(&archive).unwrap();
+        with_scratch_host(|host| {
+            let unpacked = host.unpack_package(&archive).unwrap();
+            assert!(unpacked.join(package::SIGNATURE_FILE).is_file());
+            let preview = host.preview_install(&unpacked).unwrap();
+            assert!(preview.capabilities.is_empty());
+            assert!(preview.needs_consent);
+            assert!(preview.contributions.iter().any(|c| c.point == "semanticPalettes" && c.count == 1));
+            host.install_from_dir(&unpacked, &ide_host::plugins::Consent::all()).unwrap();
+
+            // Still a well-formed manifest, but the package's original signature no longer matches it.
+            std::fs::write(unpacked.join("plugin.toml"), manifest.replace("#006747", "#123456")).unwrap();
+            for err in [
+                host.preview_install(&unpacked).unwrap_err(),
+                host.install_from_dir(&unpacked, &ide_host::plugins::Consent::all()).unwrap_err(),
+            ] {
+                assert!(err.message.contains("changed after signing"), "{err}");
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+
     /// `cargo test` of a new Rust plugin (its own tests against the mock host) with this SDK.
     #[test]
     fn the_command_template_builds_against_the_sdk() {

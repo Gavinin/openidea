@@ -21,7 +21,7 @@ crates/ide-plugin/tests/fixtures/  # test plugins: hello, jobs, language-toy, mi
 crates/ide-host/src/bin/openidea-plugin/theme-template/  # the theme new themes start from
 ```
 
-The plugin API is defined in [`wit/`](../wit/) (`openidea:plugin@1.23.0`, world
+The plugin API is defined in [`wit/`](../wit/) (`openidea:plugin@1.24.0`, world
 `plugin`).
 
 ## 1. Quick start
@@ -431,10 +431,20 @@ are always available. Calling a gated function without its capability returns
 
 ## 3. Writing code (Rust SDK)
 
+### API 1.24
+
+API 1.24.0 is in development. Plugin-owned semantic palettes (`[[contributes.semanticPalettes]]`) let a
+`semantic-tokens` provider mark ranges with colours from its own manifest while
+preserving the underlying syntax and LSP tokens. Use `engines.openidea = "^1.24"`
+and `register_plugin!(MyPlugin, palette_semantic_tokens)`; see the
+[semantic palette fixture](../crates/ide-plugin/tests/fixtures/semantic-palettes).
+The existing semantic WIT world is reused. Publish palette packages only after
+an OpenIDEA release supports them.
+
 ### API 1.23
 
-API 1.23.0 is in development on `main`. Use `engines.openidea = "^1.23"` and the
-matching SDK. Plugins for 1.22 and earlier keep working. New in 1.23:
+API 1.23.0 is available in `v0.1.60` nightlies. Plugins for 1.22 and earlier
+keep working. New in 1.23:
 
 - **Secrets in HTTP request bodies.** Use `{{secret:<name>}}` in UTF-8 bodies
   for OAuth token exchange and refresh. See [Network and secrets](#network-and-secrets).

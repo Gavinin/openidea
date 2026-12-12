@@ -20,7 +20,7 @@ vi.mock("../lsp", async (importOriginal) => ({
   },
 }));
 vi.mock("../availability", () => ({
-  featureBackoff: () => ({ active: () => false, mark: () => {} }),
+  featureBackoff: () => ({ active: () => false, mark: () => {}, clear: () => {} }),
   onLspRefresh: () => () => {},
   onServerSettled: () => () => {},
 }));

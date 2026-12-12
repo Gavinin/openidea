@@ -25,3 +25,73 @@ test("semantic roles honor all Color Scheme attributes and keep modifier styles"
     await expect(page.locator(role)).toHaveCSS("text-decoration-line", "line-through");
   }
 });
+
+test("palette pairs colour only marked text in both Islands schemes without a new request", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/e2e/semanticStyle.html?palette");
+  const root = page.locator("html");
+  const marks = page.locator("#coloured .cm-content .cm-sem-function .cm-sem-plugin-palette");
+  const preview = page.locator("#line-preview .cm-sem-function .cm-sem-plugin-palette");
+  const style = (selector: string, name: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el, key) => getComputedStyle(el).getPropertyValue(key), name);
+  const distinct = () => marks.evaluateAll((els) => new Set(els.map((el) => getComputedStyle(el).color)).size);
+
+  await expect(marks).toHaveCount(32);
+  await expect(preview).toHaveCount(32);
+  await expect(marks.first()).toHaveCSS("color", "rgb(0, 103, 71)");
+  await expect(preview.nth(1)).toHaveCSS("color", "rgb(144, 76, 0)");
+  expect(await distinct()).toBe(32);
+  expect(await style("#coloured .cm-sem-plugin-palette", "--syn-function")).toBe(await style("html", "--syn-function"));
+  expect(await style("#coloured .cm-sem-property", "color")).toBe(await style("#control .cm-sem-property", "color"));
+  expect(await style("#coloured .cm-line", "color")).toBe(await style("#control .cm-line", "color"));
+  await expect(page.locator("#control .cm-sem-plugin-palette, #invalid .cm-sem-plugin-palette")).toHaveCount(0);
+  expect(await style("#invalid .cm-sem-function", "color")).toBe(await style("#control .cm-sem-function", "color"));
+  for (const cls of ["cm-lsp-link", "cm-sem-inactive"]) {
+    expect(await style(`#coloured .${cls} .cm-sem-plugin-palette`, "color")).toBe(
+      await style(`#control .${cls}`, "color"),
+    );
+  }
+
+  await page.clock.runFor(700);
+  const calls = await root.getAttribute("data-palette-calls");
+  await root.evaluate((el) => (el.dataset.theme = "dark"));
+  await expect(marks.first()).toHaveCSS("color", "rgb(101, 219, 169)");
+  await expect(preview.nth(1)).toHaveCSS("color", "rgb(251, 193, 109)");
+  expect(await distinct()).toBe(32);
+
+  await root.evaluate((el) => (el.dataset.contrast = "high"));
+  await expect(root).toHaveAttribute("data-editor-palette", "off");
+  await expect(marks.first()).toHaveCSS("color", await style("#control .cm-sem-function", "color"));
+  await root.evaluate((el) => delete el.dataset.contrast);
+  await expect(marks.first()).toHaveCSS("color", "rgb(101, 219, 169)");
+
+  const pickScheme = (colorScheme: string) =>
+    page.evaluate(async (colorScheme) => {
+      const projectPath = "/src/platform/project.ts";
+      const { useProject } = await import(/* @vite-ignore */ projectPath);
+      useProject.setState({ settings: { editor: { colorScheme } } });
+    }, colorScheme);
+  await pickScheme("solarized-light");
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await expect(marks.first()).toHaveCSS("color", "rgb(0, 103, 71)");
+  await pickScheme("unknown-scheme");
+  await expect(root).toHaveAttribute("data-editor-palette", "off");
+  await expect(marks.first()).toHaveCSS("color", await style("#control .cm-sem-function", "color"));
+  await page.clock.runFor(700);
+  await expect(root).toHaveAttribute("data-palette-calls", calls!);
+});
+
+test("palette foreground yields to system forced colours", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "forced-colors emulation requires Chromium");
+  await page.goto("/e2e/semanticStyle.html?palette");
+  const mark = page.locator("#coloured .cm-sem-plugin-palette").first();
+  await expect(mark).toHaveCSS("color", "rgb(0, 103, 71)");
+  await page.emulateMedia({ forcedColors: "active" });
+  const base = await page.locator("#control .cm-sem-function").evaluate((el) => getComputedStyle(el).color);
+  await expect(mark).toHaveCSS("color", base);
+  await page.emulateMedia({ forcedColors: "none" });
+  await expect(mark).toHaveCSS("color", "rgb(0, 103, 71)");
+});

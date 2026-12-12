@@ -4803,6 +4803,7 @@ impl LspManager {
             data: convert::decode_semantic_tokens(&data, enc, text.as_deref()),
             token_types: legend.0,
             token_modifiers: legend.1,
+            plugin_palette: None,
         }))
     }
 

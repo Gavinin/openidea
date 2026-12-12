@@ -119,7 +119,7 @@ pub mod completion_list_bindings {
         export_macro_name: "__export_completion_list_world",
         default_bindings_module: "openidea_plugin::completion_list_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
         },
     });
 }
@@ -135,7 +135,7 @@ pub mod completion_resolve_bindings {
         export_macro_name: "__export_completion_resolve_world",
         default_bindings_module: "openidea_plugin::completion_resolve_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
         },
     });
 }
@@ -151,7 +151,7 @@ pub mod rename_bindings {
         export_macro_name: "__export_rename_world",
         default_bindings_module: "openidea_plugin::rename_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
         },
     });
 }
@@ -168,7 +168,7 @@ pub mod providers_bindings {
         export_macro_name: "__export_editor_providers_world",
         default_bindings_module: "openidea_plugin::providers_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
         },
     });
 }
@@ -185,10 +185,10 @@ pub mod views_bindings {
         export_macro_name: "__export_views_world",
         default_bindings_module: "openidea_plugin::views_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
-            "openidea:plugin/workspace@1.23.0": crate::bindings::openidea::plugin::workspace,
-            "openidea:plugin/editor@1.23.0": crate::bindings::openidea::plugin::editor,
-            "openidea:plugin/invocation@1.23.0": crate::bindings::openidea::plugin::invocation,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/workspace@1.24.0": crate::bindings::openidea::plugin::workspace,
+            "openidea:plugin/editor@1.24.0": crate::bindings::openidea::plugin::editor,
+            "openidea:plugin/invocation@1.24.0": crate::bindings::openidea::plugin::invocation,
         },
     });
 }
@@ -200,7 +200,7 @@ pub mod indexing_bindings {
         world: "indexing", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_indexing_world",
         default_bindings_module: "openidea_plugin::indexing_bindings",
-        with: { "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types },
+        with: { "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types },
     });
 }
 
@@ -212,10 +212,10 @@ pub mod details_bindings {
         export_macro_name: "__export_details_world",
         default_bindings_module: "openidea_plugin::details_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
-            "openidea:plugin/workspace@1.23.0": crate::bindings::openidea::plugin::workspace,
-            "openidea:plugin/editor@1.23.0": crate::bindings::openidea::plugin::editor,
-            "openidea:plugin/invocation@1.23.0": crate::bindings::openidea::plugin::invocation,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/workspace@1.24.0": crate::bindings::openidea::plugin::workspace,
+            "openidea:plugin/editor@1.24.0": crate::bindings::openidea::plugin::editor,
+            "openidea:plugin/invocation@1.24.0": crate::bindings::openidea::plugin::invocation,
         },
     });
 }
@@ -227,7 +227,7 @@ pub mod semantic_bindings {
         world: "semantic-tokens", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_semantic_tokens_world",
         default_bindings_module: "openidea_plugin::semantic_bindings",
-        with: { "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types },
+        with: { "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types },
     });
 }
 
@@ -239,8 +239,8 @@ pub mod diagnostics_bindings {
         export_macro_name: "__export_diagnostics_world",
         default_bindings_module: "openidea_plugin::diagnostics_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
-            "openidea:plugin/diagnostics@1.23.0": crate::bindings::openidea::plugin::diagnostics,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/diagnostics@1.24.0": crate::bindings::openidea::plugin::diagnostics,
         },
     });
 }
@@ -252,7 +252,7 @@ pub mod hover_bindings {
         world: "hover", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_hover_world",
         default_bindings_module: "openidea_plugin::hover_bindings",
-        with: { "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types },
+        with: { "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types },
     });
 }
 
@@ -264,11 +264,11 @@ pub mod commit_checks_bindings {
         export_macro_name: "__export_commit_checks_world",
         default_bindings_module: "openidea_plugin::commit_checks_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
-            "openidea:plugin/workspace@1.23.0": crate::bindings::openidea::plugin::workspace,
-            "openidea:plugin/editor@1.23.0": crate::bindings::openidea::plugin::editor,
-            "openidea:plugin/invocation@1.23.0": crate::bindings::openidea::plugin::invocation,
-            "openidea:plugin/commit@1.23.0": crate::bindings::openidea::plugin::commit,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/workspace@1.24.0": crate::bindings::openidea::plugin::workspace,
+            "openidea:plugin/editor@1.24.0": crate::bindings::openidea::plugin::editor,
+            "openidea:plugin/invocation@1.24.0": crate::bindings::openidea::plugin::invocation,
+            "openidea:plugin/commit@1.24.0": crate::bindings::openidea::plugin::commit,
         },
     });
 }
@@ -280,7 +280,7 @@ pub mod inlay_bindings {
         world: "inlay-hints", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_inlay_hints_world",
         default_bindings_module: "openidea_plugin::inlay_bindings",
-        with: { "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types },
+        with: { "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types },
     });
 }
 
@@ -291,7 +291,7 @@ pub mod syntax_decoration_bindings {
         world: "syntax-decorations", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_syntax_decorations_world",
         default_bindings_module: "openidea_plugin::syntax_decoration_bindings",
-        with: { "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types },
+        with: { "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types },
     });
 }
 
@@ -302,7 +302,7 @@ pub mod file_actions_bindings {
         world: "file-actions-provider", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_file_actions_world",
         default_bindings_module: "openidea_plugin::file_actions_bindings",
-        with: { "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types },
+        with: { "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types },
     });
 }
 
@@ -314,10 +314,10 @@ pub mod endpoints_bindings {
         export_macro_name: "__export_endpoints_world",
         default_bindings_module: "openidea_plugin::endpoints_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
-            "openidea:plugin/workspace@1.23.0": crate::bindings::openidea::plugin::workspace,
-            "openidea:plugin/editor@1.23.0": crate::bindings::openidea::plugin::editor,
-            "openidea:plugin/invocation@1.23.0": crate::bindings::openidea::plugin::invocation,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/workspace@1.24.0": crate::bindings::openidea::plugin::workspace,
+            "openidea:plugin/editor@1.24.0": crate::bindings::openidea::plugin::editor,
+            "openidea:plugin/invocation@1.24.0": crate::bindings::openidea::plugin::invocation,
         },
     });
 }
@@ -330,10 +330,10 @@ pub mod search_bindings {
         export_macro_name: "__export_search_world",
         default_bindings_module: "openidea_plugin::search_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
-            "openidea:plugin/workspace@1.23.0": crate::bindings::openidea::plugin::workspace,
-            "openidea:plugin/editor@1.23.0": crate::bindings::openidea::plugin::editor,
-            "openidea:plugin/invocation@1.23.0": crate::bindings::openidea::plugin::invocation,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/workspace@1.24.0": crate::bindings::openidea::plugin::workspace,
+            "openidea:plugin/editor@1.24.0": crate::bindings::openidea::plugin::editor,
+            "openidea:plugin/invocation@1.24.0": crate::bindings::openidea::plugin::invocation,
         },
     });
 }
@@ -346,17 +346,17 @@ pub mod project_view_bindings {
         export_macro_name: "__export_project_view_world",
         default_bindings_module: "openidea_plugin::project_view_bindings",
         with: {
-            "openidea:plugin/project-view-types@1.23.0": crate::bindings::openidea::plugin::project_view_types,
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
-            "openidea:plugin/workspace@1.23.0": crate::bindings::openidea::plugin::workspace,
-            "openidea:plugin/editor@1.23.0": crate::bindings::openidea::plugin::editor,
-            "openidea:plugin/invocation@1.23.0": crate::bindings::openidea::plugin::invocation,
+            "openidea:plugin/project-view-types@1.24.0": crate::bindings::openidea::plugin::project_view_types,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/workspace@1.24.0": crate::bindings::openidea::plugin::workspace,
+            "openidea:plugin/editor@1.24.0": crate::bindings::openidea::plugin::editor,
+            "openidea:plugin/invocation@1.24.0": crate::bindings::openidea::plugin::invocation,
         },
     });
 }
 
 /// The plugin API version this SDK targets.
-pub const API_VERSION: &str = "1.22";
+pub const API_VERSION: &str = "1.24";
 
 /// A plugin. One instance lives as long as the plugin's Wasm instance (until
 /// it is disabled, crashes or is reclaimed when idle).
@@ -381,9 +381,31 @@ pub trait Plugin: 'static {
 
 /// Exports `T` (a [`Plugin`] + `Default`) as the plugin's component. With
 /// `syntax`, `T` is also a [`syntax::SyntaxProvider`] for its languages.
+/// A plugin selects one semantic export, never both:
+///
+/// ```compile_fail
+/// #[derive(Default)]
+/// struct Example;
+/// openidea_plugin::register_plugin!(Example, semantic_tokens, palette_semantic_tokens);
+/// ```
 #[macro_export]
 macro_rules! register_plugin {
-    ($plugin:ty $(, $export:ident)* $(,)?) => {
+    (@semantic [$($all:tt)*] none; semantic_tokens $($rest:ident)*) => {
+        $crate::register_plugin!(@semantic [$($all)*] selected; $($rest)*);
+    };
+    (@semantic [$($all:tt)*] none; palette_semantic_tokens $($rest:ident)*) => {
+        $crate::register_plugin!(@semantic [$($all)*] selected; $($rest)*);
+    };
+    (@semantic [$($all:tt)*] selected; semantic_tokens $($rest:ident)*) => {
+        compile_error!("register_plugin!: use either `semantic_tokens` or `palette_semantic_tokens`, once");
+    };
+    (@semantic [$($all:tt)*] selected; palette_semantic_tokens $($rest:ident)*) => {
+        compile_error!("register_plugin!: use either `semantic_tokens` or `palette_semantic_tokens`, once");
+    };
+    (@semantic [$($all:tt)*] $seen:ident; $other:ident $($rest:ident)*) => {
+        $crate::register_plugin!(@semantic [$($all)*] $seen; $($rest)*);
+    };
+    (@semantic [$plugin:ty $(, $export:ident)*] $seen:ident;) => {
         // Natively (tests) nothing is exported; keep the type "used".
         #[cfg(not(target_arch = "wasm32"))]
         const _: fn() -> $plugin = <$plugin as ::core::default::Default>::default;
@@ -392,8 +414,11 @@ macro_rules! register_plugin {
             struct __OpenideaComponent;
             $crate::__plugin_exports!($plugin, __OpenideaComponent, $crate::bindings);
             $($crate::__optional_exports!($export, $plugin, __OpenideaComponent);)*
-    $crate::bindings::__export_plugin_world!(__OpenideaComponent with_types_in $crate::bindings);
+            $crate::bindings::__export_plugin_world!(__OpenideaComponent with_types_in $crate::bindings);
         };
+    };
+    ($plugin:ty $(, $export:ident)* $(,)?) => {
+        $crate::register_plugin!(@semantic [$plugin $(, $export)*] none; $($export)*);
     };
 }
 
@@ -422,6 +447,9 @@ macro_rules! __optional_exports {
     };
     (semantic_tokens, $plugin:ty, $component:ident) => {
         $crate::__semantic_tokens_exports!($plugin, $component);
+    };
+    (palette_semantic_tokens, $plugin:ty, $component:ident) => {
+        $crate::__semantic_tokens_exports!($plugin, $component, palette_semantic_tokens);
     };
     (file_actions, $plugin:ty, $component:ident) => {
         $crate::__file_actions_exports!($plugin, $component);
@@ -862,13 +890,16 @@ macro_rules! __commit_checks_exports {
 #[macro_export]
 macro_rules! __semantic_tokens_exports {
     ($plugin:ty, $component:ident) => {
+        $crate::__semantic_tokens_exports!($plugin, $component, semantic_tokens);
+    };
+    ($plugin:ty, $component:ident, $entry:ident) => {
         impl $crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider::Guest for $component {
             fn semantic_tokens(
                 doc: $crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider::Document,
             ) -> ::std::vec::Vec<
                 $crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider::SemanticToken,
             > {
-                $crate::__rt::semantic_tokens::<$plugin>(doc)
+                $crate::__rt::$entry::<$plugin>(doc)
             }
         }
         $crate::semantic_bindings::__export_semantic_tokens_world!($component with_types_in $crate::semantic_bindings);
@@ -1318,14 +1349,36 @@ pub mod __rt {
     pub fn semantic_tokens<T: Plugin + crate::semantic_tokens::SemanticTokens + Default>(
         d: crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider::Document,
     ) -> Vec<crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider::SemanticToken> {
-        use crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider as w;
         let doc = crate::providers::Document { path: d.path, language: d.language, version: d.version, text: d.text };
-        with::<T, _>(|p| p.semantic_tokens(&doc))
+        with::<T, _>(|p| p.semantic_tokens(&doc)).into_iter().map(standard_semantic_token).collect()
+    }
+
+    fn standard_semantic_token(
+        t: crate::semantic_tokens::SemanticToken,
+    ) -> crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider::SemanticToken {
+        use crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider as w;
+        w::SemanticToken {
+            range: crate::host::__range_to(t.range),
+            kind: t.kind.as_str().into(),
+            modifiers: t.modifiers.into_iter().map(|m| m.as_str().into()).collect(),
+        }
+    }
+
+    pub fn palette_semantic_tokens<T: Plugin + crate::semantic_tokens::PaletteSemanticTokens + Default>(
+        d: crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider::Document,
+    ) -> Vec<crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider::SemanticToken> {
+        use crate::semantic_bindings::exports::openidea::plugin::semantic_tokens_provider as w;
+        use crate::semantic_tokens::PaletteSemanticToken::{Palette, Standard};
+        let doc = crate::providers::Document { path: d.path, language: d.language, version: d.version, text: d.text };
+        with::<T, _>(|p| p.palette_semantic_tokens(&doc))
             .into_iter()
-            .map(|t| w::SemanticToken {
-                range: crate::host::__range_to(t.range),
-                kind: t.kind.as_str().into(),
-                modifiers: t.modifiers.into_iter().map(|m| m.as_str().into()).collect(),
+            .map(|t| match t {
+                Standard(t) => standard_semantic_token(t),
+                Palette(t) => w::SemanticToken {
+                    range: crate::host::__range_to(t.range),
+                    kind: "openidea-palette-v1".into(),
+                    modifiers: vec![t.id.as_str().into(), t.slot.index().to_string()],
+                },
             })
             .collect()
     }
@@ -1985,7 +2038,7 @@ pub mod run_configurations_bindings {
 pub mod launch_configurations_bindings {
     wit_bindgen::generate!({ world: "launch-configurations-provider", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_launch_configurations_world", default_bindings_module: "openidea_plugin::launch_configurations_bindings",
-        with: { "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types },
+        with: { "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types },
     });
 }
 #[cfg(target_arch = "wasm32")]
@@ -1994,8 +2047,8 @@ pub mod execution_configurations_bindings {
     wit_bindgen::generate!({ world: "execution-configurations-provider", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_execution_configurations_world", default_bindings_module: "openidea_plugin::execution_configurations_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
-            "openidea:plugin/run@1.23.0": crate::bindings::openidea::plugin::run,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/run@1.24.0": crate::bindings::openidea::plugin::run,
         },
     });
 }
@@ -2004,7 +2057,7 @@ pub mod execution_configurations_bindings {
 pub mod test_results_bindings {
     wit_bindgen::generate!({ world: "test-results-provider", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_tests_world", default_bindings_module: "openidea_plugin::test_results_bindings",
-        with: { "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types },
+        with: { "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types },
     });
 }
 #[doc(hidden)]
@@ -2072,7 +2125,7 @@ pub mod language_features;
 pub mod language_features_bindings {
     wit_bindgen::generate!({world: "editor-language-features", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_language_features_world", default_bindings_module: "openidea_plugin::language_features_bindings",
-        with: { "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types },
+        with: { "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types },
     });
 }
 
@@ -2107,7 +2160,7 @@ fn gutter_actions(doc: $crate::language_features_bindings::exports::openidea::pl
 pub mod injections_bindings {
     wit_bindgen::generate!({world: "language-injections", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_injections_world", default_bindings_module: "openidea_plugin::injections_bindings",
-        with: { "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types },
+        with: { "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types },
     });
 }
 
@@ -2137,8 +2190,8 @@ pub mod mcp_bindings {
     wit_bindgen::generate!({ world: "mcp-tools", path: "wit", pub_export_macro: true,
         export_macro_name: "__export_mcp_world", default_bindings_module: "openidea_plugin::mcp_bindings",
         with: {
-            "openidea:plugin/types@1.23.0": crate::bindings::openidea::plugin::types,
-            "openidea:plugin/invocation@1.23.0": crate::bindings::openidea::plugin::invocation,
+            "openidea:plugin/types@1.24.0": crate::bindings::openidea::plugin::types,
+            "openidea:plugin/invocation@1.24.0": crate::bindings::openidea::plugin::invocation,
         },
     });
 }

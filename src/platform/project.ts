@@ -7,6 +7,8 @@ import { isVirtualUri, virtualContainer, virtualName, virtualParent } from "./vi
 
 interface ProjectState {
   project: ProjectInfo | null;
+  /** Trust of the owning project in a document window that does not load the project itself. */
+  auxiliaryProjectTrusted: boolean | null;
   /** Effective settings (project-layered when a project is open). */
   settings: Settings | null;
   opening: boolean;
@@ -18,6 +20,7 @@ interface ProjectState {
 
 export const useProject = create<ProjectState>(() => ({
   project: null,
+  auxiliaryProjectTrusted: null,
   settings: null,
   opening: false,
   openingPath: null,
